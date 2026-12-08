@@ -1061,12 +1061,36 @@ CRITICAL guidelines:
             stderr_buffer.append(line)
             if len(stderr_buffer) > 50: stderr_buffer.pop(0)
 
+        ci_mode = os.getenv("DOGOOD_CI", "false").strip().lower() in ("1", "true", "yes", "on")
+        if ci_mode:
+            # External repositories are untrusted input. In CI, never give the
+            # model a shell, web access, subagents, or access to runner secret
+            # locations. File editing remains confined by the SDK's working
+            # directory and explicit path-deny rules.
+            tool_policy = {
+                "allowed_tools": ["Read", "Write", "Edit", "Glob", "Grep"],
+                "disallowed_tools": [
+                    "Bash", "WebFetch", "WebSearch", "Task",
+                    "Read(//proc/**)", "Read(//sys/**)", "Read(//etc/**)",
+                    "Read(//root/**)", "Read(//home/runner/.ssh/**)",
+                    "Read(//home/runner/.config/**)", "Read(//home/runner/.claude/**)",
+                    "Write(//proc/**)", "Write(//sys/**)", "Write(//etc/**)",
+                    "Edit(//proc/**)", "Edit(//sys/**)", "Edit(//etc/**)",
+                ],
+                "permission_mode": "dontAsk",
+            }
+        else:
+            # Preserve the original local interactive workflow.
+            tool_policy = {
+                "allowed_tools": ["Read", "Write", "Edit", "Bash", "Glob", "Grep"],
+                "permission_mode": "bypassPermissions",
+            }
+
         opts_kwargs = {
             "system_prompt": system_prompt,
-            "allowed_tools": ["Read", "Write", "Edit", "Bash", "Glob", "Grep"],
+            **tool_policy,
             "cwd": str(clone_path),
             "max_turns": max_turns,
-            "permission_mode": "bypassPermissions",
             "stderr": _stderr_cb,
             "max_buffer_size": 5 * 1024 * 1024,  # 5MB buffer to avoid JSON overflow
         }
