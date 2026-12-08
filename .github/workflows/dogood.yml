@@ -53,7 +53,7 @@ jobs:
           DOGOOD_CI: "true"
           DOGOOD_PRIMARY_MODEL: claude-opus-4-6
           DOGOOD_REVIEWER_MODEL: claude-opus-4-6
-        run: pytest -q tests/test_daily_issue_limit.py tests/test_ci_model_config.py tests/test_ci_agent_tool_policy.py
+        run: pytest -q tests/test_daily_issue_limit.py tests/test_ci_model_config.py tests/test_ci_agent_tool_policy.py tests/test_llm_provider_routing.py
 
   discover:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
