@@ -18,3 +18,22 @@ def test_local_agent_keeps_existing_tool_policy():
 
     assert policy["permission_mode"] == "bypassPermissions"
     assert "Bash" in policy["allowed_tools"]
+
+
+def test_ci_sandbox_flag_cannot_bypass_fail_closed_guard(monkeypatch):
+    from src.solver import _require_ci_sandbox
+    import pytest
+
+    monkeypatch.setenv("DOGOOD_CI", "true")
+    monkeypatch.setenv("DOGOOD_AGENT_SANDBOXED", "true")
+
+    with pytest.raises(RuntimeError, match="disabled in CI"):
+        _require_ci_sandbox("Autonomous fixing")
+
+
+def test_local_mode_does_not_require_ci_sandbox(monkeypatch):
+    from src.solver import _require_ci_sandbox
+
+    monkeypatch.delenv("DOGOOD_CI", raising=False)
+    monkeypatch.setenv("DOGOOD_AGENT_SANDBOXED", "false")
+    _require_ci_sandbox("Autonomous fixing")
