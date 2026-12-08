@@ -152,7 +152,6 @@ jobs:
       patch_found: ${{ steps.generate.outputs.found }}
     env:
       DOGOOD_CI: "true"
-      DOGOOD_PRIMARY_MODEL: claude-opus-4-6
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       DOGOOD_GROQ_MODEL: ${{ vars.DOGOOD_GROQ_MODEL || 'openai/gpt-oss-20b' }}
     steps:
