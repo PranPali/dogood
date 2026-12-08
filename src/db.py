@@ -109,6 +109,15 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def has_daily_issue_attempt(conn: sqlite3.Connection) -> bool:
+    """Return whether an autonomous issue attempt has already been reserved today."""
+    today = datetime.now(timezone.utc).date().isoformat()
+    return conn.execute(
+        "SELECT 1 FROM daily_issue_attempts WHERE attempt_date = ? LIMIT 1",
+        (today,),
+    ).fetchone() is not None
+
+
 def claim_daily_issue_attempt(
     conn: sqlite3.Connection, full_name: str, issue_number: int, agent_id: str
 ) -> bool:
