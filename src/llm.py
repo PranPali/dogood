@@ -174,7 +174,20 @@ def complete(role: str, prompt: str, system: str = "", timeout: int = 300, cwd: 
     if kind == "gemini":
         return gemini_generate(model, [{"role": "user", "parts": [{"text": prompt}]}], system, timeout)
     if kind == "claude":
-        return anthropic_generate(model, prompt, system, timeout)
+        ci_mode = os.getenv("DOGOOD_CI", "false").strip().lower() in ("1", "true", "yes", "on")
+        if ci_mode:
+            # GitHub Actions uses the hosted Messages API. Local installations
+            # retain the Claude Code CLI path because their configured model IDs
+            # may be Claude Code-only IDs rather than public API model IDs.
+            return anthropic_generate(model, prompt, system, timeout)
+        full = f"{system}\n\n{prompt}" if system else prompt
+        cmd = ["claude", "-p", full, "--model", model, "--output-format", "text"]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 30,
+                           env=_clean_env(), cwd=cwd)
+        out = (r.stdout or "").strip()
+        if r.returncode != 0 or not out:
+            raise RuntimeError(f"{model} failed (rc={r.returncode}): {(r.stderr or out)[-300:]}")
+        return out
     full = f"{system}\n\n{prompt}" if system else prompt
     cmd = [AGY, "-p", full, "--model", model[4:], "--output-format", "text",
            "--print-timeout", f"{timeout}s"]
