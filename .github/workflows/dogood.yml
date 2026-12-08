@@ -1,11 +1,10 @@
 name: dogood automation
 
-on:
+"on":
   schedule:
     # Daily at 03:17 UTC (08:47 India Standard Time).
     - cron: "17 3 * * *"
-  workflow_dispatch:
-
+  workflow_dispatch: {}
 permissions:
   contents: read
 
