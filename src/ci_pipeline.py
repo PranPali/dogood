@@ -59,6 +59,31 @@ def _safe_path(value: str) -> str:
     return normalized
 
 
+def validate_candidate_document(candidate: dict) -> dict:
+    if not isinstance(candidate, dict) or candidate.get("schema_version") != 1:
+        raise ValueError("Unsupported or malformed issue candidate.")
+    full_name = candidate.get("full_name", "")
+    if not isinstance(full_name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", full_name):
+        raise ValueError("Invalid repository name in candidate.")
+    owner, repo = full_name.split("/", 1)
+    if candidate.get("owner") != owner or candidate.get("repo") != repo:
+        raise ValueError("Candidate owner/repository fields do not match full_name.")
+    number = candidate.get("issue_number")
+    if type(number) is not int or number <= 0:
+        raise ValueError("Invalid issue number in candidate.")
+    if not isinstance(candidate.get("title"), str) or len(candidate["title"]) > 500:
+        raise ValueError("Invalid issue title in candidate.")
+    if not isinstance(candidate.get("body"), str) or len(candidate["body"]) > 50000:
+        raise ValueError("Invalid issue body in candidate.")
+    labels = candidate.get("labels", [])
+    if not isinstance(labels, list) or len(labels) > 100 or any(not isinstance(label, str) for label in labels):
+        raise ValueError("Invalid issue labels in candidate.")
+    expected_url = f"https://github.com/{full_name}/issues/{number}"
+    if candidate.get("issue_url") != expected_url:
+        raise ValueError("Candidate issue URL does not match its repository and issue number.")
+    return candidate
+
+
 def validate_patch_document(document: dict) -> dict:
     """Validate the untrusted patch artifact before validation or publishing."""
     if not isinstance(document, dict) or document.get("schema_version") != 1:
@@ -174,18 +199,14 @@ def export_candidate(output: str) -> bool:
 async def generate_patch(candidate_path: str, output: str) -> bool:
     from claude_agent_sdk import query, ClaudeAgentOptions, AssistantMessage, ResultMessage
 
-    candidate = _load_json(candidate_path)
-    if candidate.get("schema_version") != 1:
-        raise ValueError("Unsupported candidate artifact.")
+    candidate = validate_candidate_document(_load_json(candidate_path))
     full_name = candidate["full_name"]
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", full_name):
-        raise ValueError("Invalid repository name in candidate artifact.")
     if not os.getenv("ANTHROPIC_API_KEY"):
         raise RuntimeError("ANTHROPIC_API_KEY is required in the agent job.")
 
     work_root = Path(os.getenv("RUNNER_TEMP", "/tmp")) / "dogood-agent"
     work_root.mkdir(parents=True, exist_ok=True)
-    checkout = work_root / candidate["repo"]
+    checkout = work_root / full_name.split("/", 1)[1]
     if checkout.exists():
         import shutil
         shutil.rmtree(checkout)
@@ -354,8 +375,8 @@ Instructions:
 def validate_patch(patch_path: str, candidate_path: str, workspace: str) -> bool:
     """Apply the patch and run checks in a job with no credentials."""
     patch = validate_patch_document(_load_json(patch_path))
-    candidate = _load_json(candidate_path)
-    if patch["full_name"] != candidate["full_name"] or patch["issue_number"] != int(candidate["issue_number"]):
+    candidate = validate_candidate_document(_load_json(candidate_path))
+    if patch["full_name"] != candidate["full_name"] or patch["issue_number"] != candidate["issue_number"]:
         raise ValueError("Patch does not match the reserved issue.")
     root = Path(workspace).resolve()
     if root.exists():
@@ -415,8 +436,8 @@ class GitHubAPI:
 
 def publish_patch(patch_path: str, candidate_path: str) -> str:
     patch = validate_patch_document(_load_json(patch_path))
-    candidate = _load_json(candidate_path)
-    if patch["full_name"] != candidate["full_name"] or patch["issue_number"] != int(candidate["issue_number"]):
+    candidate = validate_candidate_document(_load_json(candidate_path))
+    if patch["full_name"] != candidate["full_name"] or patch["issue_number"] != candidate["issue_number"]:
         raise ValueError("Patch does not match the reserved issue.")
     token = os.getenv("DOGOOD_GITHUB_TOKEN", "")
     username = os.getenv("GITHUB_USERNAME", "PranPali")
