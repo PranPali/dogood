@@ -79,6 +79,9 @@ Add the following repository Actions secret to enable discovery:
 - `DOGOOD_GITHUB_TOKEN`: a token for the `PranPali` account that can read public
   repositories and use GitHub's repository search/API. Keep it in Actions
   secrets; never commit it.
+- `ANTHROPIC_API_KEY`: an Anthropic API key used by the cloud discovery and
+  ranking roles. Keep it in Actions secrets; never commit it. Usage is billed
+  by Anthropic according to your API account and model.
 
 The workflow caches the SQLite database and state between runs. GitHub-hosted
 runners are temporary, so this cache is best-effort state persistence rather
