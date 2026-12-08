@@ -1,6 +1,9 @@
 name: dogood automation
 
 "on":
+  push:
+    branches:
+      - codex/github-actions-adaptation
   schedule:
     # Daily at 03:17 UTC (08:47 India Standard Time).
     - cron: "17 3 * * *"
