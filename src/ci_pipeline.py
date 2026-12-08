@@ -92,7 +92,10 @@ def validate_patch_document(document: dict) -> dict:
         total += len(encoded)
         if total > MAX_TOTAL_BYTES:
             raise ValueError("Patch exceeds the total size limit.")
-        clean_files.append({"path": path, "content": content})
+        mode = item.get("mode", "100644")
+        if mode not in ("100644", "100755"):
+            raise ValueError(f"Unsupported file mode for {path}.")
+        clean_files.append({"path": path, "content": content, "mode": mode})
     result = dict(document)
     result["files"] = clean_files
     return result
@@ -280,12 +283,13 @@ Instructions:
         return False
     changed = _run(["git", "diff", "--name-only"], cwd=checkout).splitlines()
     untracked = _run(["git", "ls-files", "--others", "--exclude-standard"], cwd=checkout).splitlines()
+    for status_line in status.splitlines():
+        code = status_line[:2]
+        if any(flag in code for flag in ("D", "R", "C", "T", "U")):
+            raise ValueError(f"Agent attempted an unsupported file operation: {status_line}")
     paths = sorted(set(changed + untracked))
     files = []
     for relative in paths:
-        status_line = next((line for line in status.splitlines() if line[3:] == relative), "")
-        if status_line and any(code in status_line[:2] for code in ("D", "R", "C")):
-            raise ValueError(f"Agent attempted an unsupported file operation: {status_line}")
         safe = _safe_path(relative)
         file_path = checkout / safe
         resolved = file_path.resolve()
@@ -301,7 +305,8 @@ Instructions:
         raw = file_path.read_bytes()
         if b"\x00" in raw:
             raise ValueError(f"Binary patch files are not supported: {safe}")
-        files.append({"path": safe, "content": raw.decode("utf-8")})
+        mode = "100755" if os.access(file_path, os.X_OK) else "100644"
+        files.append({"path": safe, "content": raw.decode("utf-8"), "mode": mode})
 
     document = {
         "schema_version": 1,
@@ -396,6 +401,15 @@ def publish_patch(patch_path: str, candidate_path: str) -> str:
     owner, repo = upstream.split("/", 1)
     upstream_repo = api.request("GET", f"/repos/{upstream}")
     default_branch = upstream_repo["default_branch"]
+    issue = api.request("GET", f"/repos/{upstream}/issues/{patch['issue_number']}")
+    if issue.get("state") != "open" or "pull_request" in issue:
+        raise RuntimeError("The selected issue is no longer open or is not an issue; refusing to publish.")
+    search_query = urllib.parse.quote(
+        f"repo:{upstream} is:pr is:open \"Fixes #{patch['issue_number']}\""
+    )
+    existing = api.request("GET", f"/search/issues?q={search_query}&per_page=100")
+    if existing.get("total_count", 0):
+        raise RuntimeError("An open pull request already appears to address this issue; refusing a duplicate.")
     branch_ref = urllib.parse.quote(default_branch, safe="")
     branch_info = api.request("GET", f"/repos/{upstream}/git/ref/heads/{branch_ref}")
     if branch_info["object"]["sha"] != patch["base_sha"]:
@@ -430,7 +444,7 @@ def publish_patch(patch_path: str, candidate_path: str) -> str:
         blob = api.request("POST", f"/repos/{username}/{repo}/git/blobs", {
             "content": item["content"], "encoding": "utf-8",
         })
-        entries.append({"path": item["path"], "mode": "100644", "type": "blob", "sha": blob["sha"]})
+        entries.append({"path": item["path"], "mode": item["mode"], "type": "blob", "sha": blob["sha"]})
     tree = api.request("POST", f"/repos/{username}/{repo}/git/trees", {
         "base_tree": base_tree, "tree": entries,
     })
@@ -445,7 +459,7 @@ def publish_patch(patch_path: str, candidate_path: str) -> str:
         "ref": f"refs/heads/{branch_name}", "sha": commit["sha"],
     })
     pr = api.request("POST", f"/repos/{upstream}/pulls", {
-        "title": f"Fix #{patch['issue_number']}: {patch.get('issue_title', '')[:60]}",
+        "title": f"Fix #{patch['issue_number']}: {' '.join(str(patch.get('issue_title', '')).split())[:60]}",
         "head": f"{username}:{branch_name}", "base": default_branch,
         "body": (
             f"Fixes #{patch['issue_number']}.\n\n"
