@@ -96,3 +96,42 @@ def test_candidate_document_rejects_path_like_repo_fields():
     }
     with pytest.raises(ValueError, match="owner/repository"):
         validate_candidate_document(candidate)
+
+
+def test_groq_agent_file_tools_are_confined_and_protect_workflows(tmp_path):
+    from src.ci_pipeline import _agent_file_path, _execute_groq_tool
+
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "example.py").write_text("value = 1\n", encoding="utf-8")
+    assert _execute_groq_tool(tmp_path, "read_file", {"path": "src/example.py"}) == "value = 1\n"
+    assert "src/example.py" in _execute_groq_tool(
+        tmp_path, "list_files", {"pattern": "**/*.py"}
+    )
+    assert "value = 1" in _execute_groq_tool(
+        tmp_path, "search_files", {"query": "value ="}
+    )
+
+    with pytest.raises(ValueError, match="protected"):
+        _agent_file_path(tmp_path, ".github/workflows/dogood.yml")
+    with pytest.raises(ValueError):
+        _agent_file_path(tmp_path, "../outside.txt")
+
+
+def test_groq_agent_edit_requires_one_exact_match(tmp_path):
+    from src.ci_pipeline import _execute_groq_tool
+
+    target = tmp_path / "example.py"
+    target.write_text("value = 1\nvalue = 1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="exactly once"):
+        _execute_groq_tool(
+            tmp_path, "edit_file",
+            {"path": "example.py", "old_text": "value = 1", "new_text": "value = 2"},
+        )
+    assert target.read_text(encoding="utf-8") == "value = 1\nvalue = 1\n"
+
+
+def test_groq_agent_tool_allowlist_rejects_unknown_tools(tmp_path):
+    from src.ci_pipeline import _execute_groq_tool
+
+    with pytest.raises(ValueError, match="not allowed"):
+        _execute_groq_tool(tmp_path, "run_shell", {"command": "id"})
