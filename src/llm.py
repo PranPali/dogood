@@ -39,9 +39,25 @@ def provider(model: str) -> str:
 
 def model_for(role: str) -> str:
     default, needs_tools = ROLES[role]
-    env_override = {"primary": "DOGOOD_PRIMARY_MODEL"}.get(role)
+
+    # Explicit environment settings take precedence over workstation-specific
+    # model preferences, making the same package usable in CI and locally.
+    env_overrides = {
+        "scout": "DOGOOD_SCOUT_MODEL",
+        "primary": "DOGOOD_PRIMARY_MODEL",
+        "reviewer": "DOGOOD_REVIEWER_MODEL",
+        "replies": "DOGOOD_REPLIES_MODEL",
+        "chat": "DOGOOD_CHAT_MODEL",
+    }
+    env_override = env_overrides.get(role)
     if env_override and os.getenv(env_override):
-        default = os.environ[env_override]
+        chosen = os.environ[env_override].strip()
+        if needs_tools and provider(chosen) == "gemini":
+            raise RuntimeError(
+                f"{env_override} must select a file-edit-capable model; Gemini text models cannot run the issue fixer"
+            )
+        return chosen
+
     try:
         chosen = json.loads(MODEL_CHOICE_FILE.read_text()).get(role)
     except Exception:
