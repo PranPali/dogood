@@ -30,7 +30,7 @@ from src.db import (
     get_next_spreadsheet_issue,
     record_agent_run, update_agent_run,
     get_next_feedback_revision, update_feedback_status,
-    claim_daily_issue_attempt,
+    claim_daily_issue_attempt, has_daily_issue_attempt,
 )
 from src.model_selector import get_next_tier
 from src.telegram import notify_plain, notify_github_attention
@@ -571,6 +571,12 @@ class AgentFactory:
 
             conn = self.pool.get()
 
+            # Stop before any work path (including feedback revisions) if today's
+            # single issue attempt has already been reserved.
+            if has_daily_issue_attempt(conn):
+                print("  [DAILY LIMIT] One issue attempt has already been used today.", flush=True)
+                break
+
             # PRIORITY #1: Check for feedback that needs revision
             feedback_item = get_next_feedback_revision(conn)
             if feedback_item:
@@ -582,6 +588,15 @@ class AgentFactory:
                 print(f"  [FEEDBACK] Priority revision: contribution #{feedback_item['id']} "
                       f"— {feedback_item['full_name']} (PR: {feedback_item.get('pr_url', '?')})",
                       flush=True)
+
+                if not claim_daily_issue_attempt(
+                    conn,
+                    feedback_item.get("full_name", "unknown/unknown"),
+                    feedback_item.get("issue_number") or 0,
+                    agent_id,
+                ):
+                    print("  [DAILY LIMIT] Today's issue attempt is already reserved.", flush=True)
+                    break
 
                 update_feedback_status(conn, feedback_item["id"], "in_progress")
                 record_agent_run(conn, {
