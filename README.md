@@ -133,7 +133,8 @@ src/
 ├── db.py              # SQLite schema, migrations, queries
 ├── concurrency.py     # Connection pool, rate limiter, file locking
 ├── telegram.py        # Real-time notifications + two-way chat
-└── rate_coordinator.py # Cross-agent rate limit state
+├── rate_coordinator.py # Cross-agent rate limit state
+└── ci_pipeline.py      # Credential-separated discovery, patch, validation, and publishing
 ```
 
 ## How the Ranking Works
