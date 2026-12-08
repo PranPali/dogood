@@ -30,6 +30,7 @@ from src.db import (
     get_next_spreadsheet_issue,
     record_agent_run, update_agent_run,
     get_next_feedback_revision, update_feedback_status,
+    claim_daily_issue_attempt,
 )
 from src.model_selector import get_next_tier
 from src.telegram import notify_plain, notify_github_attention
@@ -644,6 +645,19 @@ class AgentFactory:
                 print(f"  [REPO RATE LIMIT] {repo_reason} — skipping", flush=True)
                 await release_claim(self.pool, issue["id"], agent_id, "rate_limited")
                 continue
+
+            # Enforce one issue attempt per UTC day, even if Actions is
+            # manually re-run or a second factory process starts.
+            if not claim_daily_issue_attempt(
+                conn, issue["full_name"], issue["number"], agent_id
+            ):
+                print(
+                    "  [DAILY LIMIT] Today's issue attempt is already reserved; "
+                    "stopping without starting another issue.",
+                    flush=True,
+                )
+                await release_claim(self.pool, issue["id"], agent_id, "daily_limit")
+                break
 
             # Select model tier
             tiers = load_model_tiers()
