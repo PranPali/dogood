@@ -1,6 +1,9 @@
 name: dogood automation
 
 on:
+  pull_request:
+    branches:
+      - master
   push:
     branches:
       - codex/github-actions-adaptation
@@ -19,7 +22,7 @@ permissions:
 
 jobs:
   validate:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Fetch dogood source without checkout post-cleanup
@@ -150,12 +153,13 @@ jobs:
     env:
       DOGOOD_CI: "true"
       DOGOOD_PRIMARY_MODEL: claude-opus-4-6
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      DOGOOD_GROQ_MODEL: ${{ vars.DOGOOD_GROQ_MODEL || 'openai/gpt-oss-20b' }}
     steps:
       - name: Check model credential
         shell: bash
         run: |
-          test -n "$ANTHROPIC_API_KEY" || { echo "::error::Add ANTHROPIC_API_KEY in repository Actions secrets."; exit 1; }
+          test -n "$GROQ_API_KEY" || { echo "::error::Add GROQ_API_KEY in repository Actions secrets."; exit 1; }
       - name: Fetch dogood agent code
         shell: bash
         run: |
@@ -174,7 +178,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install dogood agent dependencies
-        run: pip install -e .
+        run: pip install -e . openai>=1.40.0
       - name: Download reserved issue
         uses: actions/download-artifact@v4
         with:
