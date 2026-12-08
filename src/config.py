@@ -28,7 +28,7 @@ def _get_gh_token() -> str:
 
 # --- GitHub ---
 GITHUB_TOKEN = _get_gh_token()
-GITHUB_USERNAME = os.getenv("GITHUB_USERNAME", "danielalanbates")
+GITHUB_USERNAME = os.getenv("GITHUB_USERNAME", "PranPali")
 GITHUB_GRAPHQL_URL = "https://api.github.com/graphql"
 
 # --- Paths ---
