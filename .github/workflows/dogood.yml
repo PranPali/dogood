@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out dogood
-        uses: actions/checkout@v6
+        uses: actions/checkout@v5
         with:
           persist-credentials: false
           submodules: false
@@ -150,7 +150,7 @@ jobs:
           test -n "$GITHUB_TOKEN" || { echo "::error::Add DOGOOD_GITHUB_TOKEN in repository Actions secrets."; exit 1; }
 
       - name: Check out dogood
-        uses: actions/checkout@v6
+        uses: actions/checkout@v5
         with:
           persist-credentials: false
           submodules: false
