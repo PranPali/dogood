@@ -78,6 +78,15 @@ def _agent_tool_policy(ci_mode: bool) -> dict:
     }
 
 
+def _require_ci_sandbox(operation: str) -> None:
+    """Fail closed: an environment flag cannot certify a real security boundary."""
+    if os.getenv("DOGOOD_CI", "false").strip().lower() in ("1", "true", "yes", "on"):
+        raise RuntimeError(
+            f"{operation} is disabled in CI until credential-isolated "
+            "agent sandboxing is implemented and verified."
+        )
+
+
 class _SkipClaudeSDK(Exception):
     """Solver ran on a non-Claude agent; go straight to the change check."""
 
@@ -981,17 +990,9 @@ class Solver:
 
         guidelines = guidelines or {}
 
-        # Fail closed in CI until the agent is placed behind an isolated
-        # filesystem/network boundary and credentials are kept outside it.
-        if (
-            os.getenv("DOGOOD_CI", "false").strip().lower() in ("1", "true", "yes", "on")
-            and os.getenv("DOGOOD_AGENT_SANDBOXED", "false").strip().lower()
-            not in ("1", "true", "yes", "on")
-        ):
-            raise RuntimeError(
-                "Autonomous fixing is disabled in CI until credential-isolated "
-                "agent sandboxing is configured."
-            )
+        # Do not let a user-controlled environment variable assert that a
+        # sandbox exists. CI fixing stays disabled until isolation is real.
+        _require_ci_sandbox("Autonomous fixing");
 
         # Build guidelines section for the prompt
         guidelines_section = ""
@@ -1387,16 +1388,8 @@ CRITICAL guidelines:
             "1", "true", "yes", "on"
         )
 
-        if (
-            auto_create_pr
-            and os.getenv("DOGOOD_CI", "false").strip().lower() in ("1", "true", "yes", "on")
-            and os.getenv("DOGOOD_AGENT_SANDBOXED", "false").strip().lower()
-            not in ("1", "true", "yes", "on")
-        ):
-            raise RuntimeError(
-                "Automatic PR publishing is disabled in CI until credential-isolated "
-                "agent sandboxing is configured."
-            )
+        if auto_create_pr:
+            _require_ci_sandbox("Automatic PR publishing")
 
         if auto_create_pr:
             subprocess.run(
