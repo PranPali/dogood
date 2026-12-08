@@ -116,18 +116,50 @@ def _clean_env() -> dict:
     return {k: v for k, v in os.environ.items() if "CLAUDE" not in k.upper()}
 
 
+def anthropic_generate(model: str, prompt: str, system: str = "", timeout: int = 300) -> str:
+    """Call the Anthropic Messages API for single-shot text roles."""
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if not key:
+        raise RuntimeError("ANTHROPIC_API_KEY is required for Claude models")
+    body = {
+        "model": model,
+        "max_tokens": 4096,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    if system:
+        body["system"] = system
+    req = urllib.request.Request(
+        "https://api.anthropic.com/v1/messages",
+        data=json.dumps(body).encode(),
+        headers={
+            "Content-Type": "application/json",
+            "x-api-key": key,
+            "anthropic-version": "2023-06-01",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            data = json.load(response)
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[-500:]
+        raise RuntimeError(f"Anthropic API error {exc.code}: {detail}") from exc
+    return "".join(
+        block.get("text", "") for block in data.get("content", [])
+        if block.get("type") == "text"
+    ).strip()
+
+
 def complete(role: str, prompt: str, system: str = "", timeout: int = 300, cwd: str | None = None) -> str:
     """Single-shot text answer from the role's model. Raises on failure."""
     model = model_for(role)
     kind = provider(model)
     if kind == "gemini":
         return gemini_generate(model, [{"role": "user", "parts": [{"text": prompt}]}], system, timeout)
+    if kind == "claude":
+        return anthropic_generate(model, prompt, system, timeout)
     full = f"{system}\n\n{prompt}" if system else prompt
-    if kind == "agy":
-        cmd = [AGY, "-p", full, "--model", model[4:], "--output-format", "text",
-               "--print-timeout", f"{timeout}s"]
-    else:
-        cmd = ["claude", "-p", full, "--model", model, "--output-format", "text"]
+    cmd = [AGY, "-p", full, "--model", model[4:], "--output-format", "text",
+           "--print-timeout", f"{timeout}s"]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 30,
                        env=_clean_env(), cwd=cwd)
     out = (r.stdout or "").strip()
