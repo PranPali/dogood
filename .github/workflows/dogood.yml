@@ -51,6 +51,9 @@ jobs:
           python -c "import src.cli; print('dogood CLI import OK')"
           dogood --help
 
+      - name: Test daily issue execution guard
+        run: pytest -q tests/test_daily_issue_limit.py
+
       - name: Configure Git commit identity
         run: |
           git config --global user.name "Pran Pali"
