@@ -52,6 +52,32 @@ README_FILES = [
 ]
 
 
+def _agent_tool_policy(ci_mode: bool) -> dict:
+    """Return a least-privilege tool policy for local or CI execution.
+
+    CI deliberately has no shell, web, or subagent tools. This reduces the
+    impact of prompt injection from untrusted repository content, but is not
+    a substitute for an OS/container sandbox.
+    """
+    if ci_mode:
+        return {
+            "allowed_tools": ["Read", "Write", "Edit", "Glob", "Grep"],
+            "disallowed_tools": [
+                "Bash", "WebFetch", "WebSearch", "Task",
+                "Read(//proc/**)", "Read(//sys/**)", "Read(//etc/**)",
+                "Read(//root/**)", "Read(//home/runner/.ssh/**)",
+                "Read(//home/runner/.config/**)", "Read(//home/runner/.claude/**)",
+                "Write(//proc/**)", "Write(//sys/**)", "Write(//etc/**)",
+                "Edit(//proc/**)", "Edit(//sys/**)", "Edit(//etc/**)",
+            ],
+            "permission_mode": "dontAsk",
+        }
+    return {
+        "allowed_tools": ["Read", "Write", "Edit", "Bash", "Glob", "Grep"],
+        "permission_mode": "bypassPermissions",
+    }
+
+
 class _SkipClaudeSDK(Exception):
     """Solver ran on a non-Claude agent; go straight to the change check."""
 
@@ -1062,29 +1088,7 @@ CRITICAL guidelines:
             if len(stderr_buffer) > 50: stderr_buffer.pop(0)
 
         ci_mode = os.getenv("DOGOOD_CI", "false").strip().lower() in ("1", "true", "yes", "on")
-        if ci_mode:
-            # External repositories are untrusted input. In CI, never give the
-            # model a shell, web access, subagents, or access to runner secret
-            # locations. File editing remains confined by the SDK's working
-            # directory and explicit path-deny rules.
-            tool_policy = {
-                "allowed_tools": ["Read", "Write", "Edit", "Glob", "Grep"],
-                "disallowed_tools": [
-                    "Bash", "WebFetch", "WebSearch", "Task",
-                    "Read(//proc/**)", "Read(//sys/**)", "Read(//etc/**)",
-                    "Read(//root/**)", "Read(//home/runner/.ssh/**)",
-                    "Read(//home/runner/.config/**)", "Read(//home/runner/.claude/**)",
-                    "Write(//proc/**)", "Write(//sys/**)", "Write(//etc/**)",
-                    "Edit(//proc/**)", "Edit(//sys/**)", "Edit(//etc/**)",
-                ],
-                "permission_mode": "dontAsk",
-            }
-        else:
-            # Preserve the original local interactive workflow.
-            tool_policy = {
-                "allowed_tools": ["Read", "Write", "Edit", "Bash", "Glob", "Grep"],
-                "permission_mode": "bypassPermissions",
-            }
+        tool_policy = _agent_tool_policy(ci_mode)
 
         opts_kwargs = {
             "system_prompt": system_prompt,
