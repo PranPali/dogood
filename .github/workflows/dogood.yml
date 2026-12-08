@@ -5,12 +5,6 @@ on:
     # Daily at 03:17 UTC (08:47 India Standard Time).
     - cron: "17 3 * * *"
   workflow_dispatch:
-    inputs:
-      create_prs:
-        description: "Allow this run to push a branch and open a pull request"
-        required: true
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -27,14 +21,7 @@ jobs:
       GITHUB_USERNAME: PranPali
       GITHUB_TOKEN: ${{ secrets.DOGOOD_GITHUB_TOKEN }}
       GH_TOKEN: ${{ secrets.DOGOOD_GITHUB_TOKEN }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      DOGOOD_PRIMARY_MODEL: claude-sonnet-4-5-20250929
-      DOGOOD_REVIEWER_MODEL: claude-sonnet-4-5-20250929
-      DOGOOD_AUTO_CREATE_PR: ${{ github.event_name == 'schedule' || inputs.create_prs }}
       DOGOOD_CI: "true"
-      ANTHROPIC_RPM_BUDGET: "10"
-      QUALITY_GATE_THRESHOLD: "0.25"
-      AUTO_SUBMIT_MIN_CONFIDENCE: "0.95"
       WORK_DIR: /tmp/dogood-workdir
 
     steps:
@@ -42,7 +29,6 @@ jobs:
         shell: bash
         run: |
           test -n "$GITHUB_TOKEN" || { echo "::error::Add DOGOOD_GITHUB_TOKEN in repository Actions secrets."; exit 1; }
-          test -n "$ANTHROPIC_API_KEY" || { echo "::error::Add ANTHROPIC_API_KEY in repository Actions secrets."; exit 1; }
 
       - name: Check out dogood
         uses: actions/checkout@v4
@@ -52,14 +38,6 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-
-      - name: Install Claude Code CLI
-        run: npm install --global @anthropic-ai/claude-code
 
       - name: Install dogood
         run: |
@@ -82,10 +60,7 @@ jobs:
       - name: Run daily discovery and ranking
         run: dogood maintain --min-stars 1000
 
-      - name: Process at most one issue
-        run: dogood factory --max-issues 1 --max-concurrent 1 --min-stars 1000 --max-cost-usd 5
-
-      - name: Save dogood database and state
+       - name: Save dogood database and state
         if: always()
         uses: actions/cache/save@v4
         with:
