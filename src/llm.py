@@ -50,6 +50,24 @@ def model_for(role: str) -> str:
         "chat": "DOGOOD_CHAT_MODEL",
     }
     env_override = env_overrides.get(role)
+    ci_mode = os.getenv("DOGOOD_CI", "false").strip().lower() in ("1", "true", "yes", "on")
+
+    if ci_mode:
+        # Never inherit workstation model preferences or silently fall back to
+        # Antigravity CLI inside GitHub Actions. CI must select providers
+        # explicitly so missing cloud configuration fails before work starts.
+        chosen = os.getenv(env_override, "").strip() if env_override else ""
+        if not chosen:
+            raise RuntimeError(
+                f"{env_override or 'model override'} must be set explicitly in CI for role '{role}'"
+            )
+        if needs_tools and provider(chosen) != "claude":
+            raise RuntimeError(
+                f"{env_override} must select the Claude Agent SDK provider in CI; "
+                "local Antigravity and Gemini text providers cannot run the file-editing solver"
+            )
+        return chosen
+
     if env_override and os.getenv(env_override):
         chosen = os.environ[env_override].strip()
         if needs_tools and provider(chosen) == "gemini":
