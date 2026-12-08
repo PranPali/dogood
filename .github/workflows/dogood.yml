@@ -48,8 +48,12 @@ jobs:
           python -c "import src.cli; print('dogood CLI import OK')"
           dogood --help
 
-      - name: Test daily issue execution guard
-        run: pytest -q tests/test_daily_issue_limit.py
+      - name: Test daily issue execution guard and CI model selection
+        env:
+          DOGOOD_CI: "true"
+          DOGOOD_PRIMARY_MODEL: claude-opus-4-6
+          DOGOOD_REVIEWER_MODEL: claude-opus-4-6
+        run: pytest -q tests/test_daily_issue_limit.py tests/test_ci_model_config.py
 
   discover:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -63,6 +67,11 @@ jobs:
       GITHUB_TOKEN: ${{ secrets.DOGOOD_GITHUB_TOKEN }}
       GH_TOKEN: ${{ secrets.DOGOOD_GITHUB_TOKEN }}
       DOGOOD_CI: "true"
+      DOGOOD_PRIMARY_MODEL: claude-opus-4-6
+      DOGOOD_REVIEWER_MODEL: claude-opus-4-6
+      DOGOOD_SCOUT_MODEL: claude-opus-4-6
+      DOGOOD_REPLIES_MODEL: claude-opus-4-6
+      DOGOOD_CHAT_MODEL: claude-opus-4-6
       WORK_DIR: /tmp/dogood-workdir
 
     steps:
