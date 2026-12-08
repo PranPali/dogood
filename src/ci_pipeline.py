@@ -452,12 +452,12 @@ def publish_patch(patch_path: str, candidate_path: str) -> str:
     if issue.get("state") != "open" or "pull_request" in issue:
         raise RuntimeError("The selected issue is no longer open or is not an issue; refusing to publish.")
     search_query = urllib.parse.quote(
-        f"repo:{upstream} is:pr is:open \"Fixes #{patch['issue_number']}\""
+        f"repo:{upstream} is:pr is:open #{patch['issue_number']}"
     )
     existing = api.request("GET", f"/search/issues?q={search_query}&per_page=100")
     if existing.get("total_count", 0):
         raise RuntimeError("An open pull request already appears to address this issue; refusing a duplicate.")
-    branch_ref = urllib.parse.quote(default_branch, safe="")
+    branch_ref = urllib.parse.quote(default_branch, safe="/")
     branch_info = api.request("GET", f"/repos/{upstream}/git/ref/heads/{branch_ref}")
     if branch_info["object"]["sha"] != patch["base_sha"]:
         raise RuntimeError("Upstream branch advanced after validation; refusing stale patch.")
@@ -492,11 +492,12 @@ def publish_patch(patch_path: str, candidate_path: str) -> str:
             "content": item["content"], "encoding": "utf-8",
         })
         entries.append({"path": item["path"], "mode": item["mode"], "type": "blob", "sha": blob["sha"]})
+    clean_title = " ".join(str(patch.get("issue_title", "")).split())[:60]
     tree = api.request("POST", f"/repos/{username}/{repo}/git/trees", {
         "base_tree": base_tree, "tree": entries,
     })
     commit = api.request("POST", f"/repos/{username}/{repo}/git/commits", {
-        "message": f"Fix #{patch['issue_number']}: {patch.get('issue_title', '')[:60]}",
+        "message": f"Fix #{patch['issue_number']}: {clean_title}",
         "tree": tree["sha"], "parents": [patch["base_sha"]],
     })
     date = datetime.now(timezone.utc).strftime("%Y%m%d")
@@ -506,7 +507,7 @@ def publish_patch(patch_path: str, candidate_path: str) -> str:
         "ref": f"refs/heads/{branch_name}", "sha": commit["sha"],
     })
     pr = api.request("POST", f"/repos/{upstream}/pulls", {
-        "title": f"Fix #{patch['issue_number']}: {' '.join(str(patch.get('issue_title', '')).split())[:60]}",
+        "title": f"Fix #{patch['issue_number']}: {clean_title}",
         "head": f"{username}:{branch_name}", "base": default_branch,
         "body": (
             f"Fixes #{patch['issue_number']}.\n\n"
