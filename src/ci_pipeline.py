@@ -26,9 +26,14 @@ DISALLOWED_TOOLS = [
     "Read(//proc/**)", "Read(//sys/**)", "Read(//etc/**)",
     "Read(//root/**)", "Read(//home/runner/.ssh/**)",
     "Read(//home/runner/.config/**)", "Read(//home/runner/.claude/**)",
-    "Read(//run/secrets/**)",
+    "Read(//run/secrets/**)", "Read(//home/**)", "Read(//tmp/**)",
+    "Read(//var/**)", "Read(//opt/**)", "Read(//usr/**)", "Read(//dev/**)",
+    "Glob(//home/**)", "Glob(//tmp/**)", "Glob(//var/**)",
+    "Grep(//home/**)", "Grep(//tmp/**)", "Grep(//var/**)",
     "Write(//proc/**)", "Write(//sys/**)", "Write(//etc/**)",
+    "Write(//home/**)", "Write(//tmp/**)", "Write(//var/**)",
     "Edit(//proc/**)", "Edit(//sys/**)", "Edit(//etc/**)",
+    "Edit(//home/**)", "Edit(//tmp/**)", "Edit(//var/**)",
 ]
 
 
@@ -178,7 +183,7 @@ async def generate_patch(candidate_path: str, output: str) -> bool:
     if not os.getenv("ANTHROPIC_API_KEY"):
         raise RuntimeError("ANTHROPIC_API_KEY is required in the agent job.")
 
-    work_root = Path(os.getenv("RUNNER_TEMP", "/tmp")) / "dogood-agent"
+    work_root = Path("/agent/dogood-agent")
     work_root.mkdir(parents=True, exist_ok=True)
     checkout = work_root / candidate["repo"]
     if checkout.exists():
@@ -255,6 +260,27 @@ Instructions:
 6. Do not claim tests passed; this agent has no shell tool.
 7. If no defensible fix is clear, leave the checkout unchanged.
 """
+    # Do not pass Actions runtime credentials or unrelated runner variables
+    # into the model subprocess. The Anthropic key is the only credential it needs.
+    api_key = os.environ["ANTHROPIC_API_KEY"]
+    clean_home = Path("/agent/dogood-agent-home")
+    clean_home.mkdir(parents=True, exist_ok=True)
+    safe_environment = {
+        key: os.environ[key]
+        for key in (
+            "PATH", "LANG", "LC_ALL", "SSL_CERT_FILE",
+            "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS",
+        )
+        if key in os.environ
+    }
+    safe_environment.update({
+        "HOME": str(clean_home),
+        "TMPDIR": str(clean_home),
+        "ANTHROPIC_API_KEY": api_key,
+    })
+    os.environ.clear()
+    os.environ.update(safe_environment)
+
     options = ClaudeAgentOptions(
         model=os.getenv("DOGOOD_PRIMARY_MODEL", "claude-opus-4-6"),
         cwd=str(checkout),
