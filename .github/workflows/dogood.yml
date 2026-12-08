@@ -178,7 +178,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install dogood agent dependencies
-        run: pip install -e . openai>=1.40.0
+        run: pip install -e .
       - name: Download reserved issue
         uses: actions/download-artifact@v4
         with:
