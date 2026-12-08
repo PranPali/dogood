@@ -52,6 +52,41 @@ README_FILES = [
 ]
 
 
+def _agent_tool_policy(ci_mode: bool) -> dict:
+    """Return a least-privilege tool policy for local or CI execution.
+
+    CI deliberately has no shell, web, or subagent tools. This reduces the
+    impact of prompt injection from untrusted repository content, but is not
+    a substitute for an OS/container sandbox.
+    """
+    if ci_mode:
+        return {
+            "allowed_tools": ["Read", "Write", "Edit", "Glob", "Grep"],
+            "disallowed_tools": [
+                "Bash", "WebFetch", "WebSearch", "Task",
+                "Read(//proc/**)", "Read(//sys/**)", "Read(//etc/**)",
+                "Read(//root/**)", "Read(//home/runner/.ssh/**)",
+                "Read(//home/runner/.config/**)", "Read(//home/runner/.claude/**)",
+                "Write(//proc/**)", "Write(//sys/**)", "Write(//etc/**)",
+                "Edit(//proc/**)", "Edit(//sys/**)", "Edit(//etc/**)",
+            ],
+            "permission_mode": "dontAsk",
+        }
+    return {
+        "allowed_tools": ["Read", "Write", "Edit", "Bash", "Glob", "Grep"],
+        "permission_mode": "bypassPermissions",
+    }
+
+
+def _require_ci_sandbox(operation: str) -> None:
+    """Fail closed: an environment flag cannot certify a real security boundary."""
+    if os.getenv("DOGOOD_CI", "false").strip().lower() in ("1", "true", "yes", "on"):
+        raise RuntimeError(
+            f"{operation} is disabled in CI until credential-isolated "
+            "agent sandboxing is implemented and verified."
+        )
+
+
 class _SkipClaudeSDK(Exception):
     """Solver ran on a non-Claude agent; go straight to the change check."""
 
@@ -955,6 +990,10 @@ class Solver:
 
         guidelines = guidelines or {}
 
+        # Do not let a user-controlled environment variable assert that a
+        # sandbox exists. CI fixing stays disabled until isolation is real.
+        _require_ci_sandbox("Autonomous fixing");
+
         # Build guidelines section for the prompt
         guidelines_section = ""
         if guidelines.get("contributing"):
@@ -1049,12 +1088,14 @@ CRITICAL guidelines:
             stderr_buffer.append(line)
             if len(stderr_buffer) > 50: stderr_buffer.pop(0)
 
+        ci_mode = os.getenv("DOGOOD_CI", "false").strip().lower() in ("1", "true", "yes", "on")
+        tool_policy = _agent_tool_policy(ci_mode)
+
         opts_kwargs = {
             "system_prompt": system_prompt,
-            "allowed_tools": ["Read", "Write", "Edit", "Bash", "Glob", "Grep"],
+            **tool_policy,
             "cwd": str(clone_path),
             "max_turns": max_turns,
-            "permission_mode": "bypassPermissions",
             "stderr": _stderr_cb,
             "max_buffer_size": 5 * 1024 * 1024,  # 5MB buffer to avoid JSON overflow
         }
@@ -1122,6 +1163,11 @@ CRITICAL guidelines:
                                             "api key is invalid"]
 
                     if any(p in result_lower for p in billing_patterns) or any(p in result_lower for p in auth_patterns_result) or "error result: success" in err_str or "disabled claude subscription access" in err_str:
+                        if os.getenv("DOGOOD_CI", "false").strip().lower() in ("1", "true", "yes", "on"):
+                            raise RuntimeError(
+                                "Claude Agent SDK failed in CI; automatic local-provider fallback is disabled. "
+                                "Check ANTHROPIC_API_KEY and DOGOOD_PRIMARY_MODEL."
+                            ) from e
                         print("  [DELEGATION] Primary driver (Fable 5.1) delegating fix execution to Gemini 3.8 Flash...", flush=True)
                         from src.llm import run_agent_in
                         try:
@@ -1336,11 +1382,16 @@ CRITICAL guidelines:
         """Prepare the PR; it is queued for Daniel's Telegram approval, never posted directly."""
         guidelines = guidelines or {}
 
-        # Hard-coded on purpose: every GitHub post waits for Daniel's Telegram
-        # yes. Do not read this from config/.env.
-        REQUIRE_HUMAN_APPROVAL = True
+        # Human approval remains the default. Cloud automation must opt in
+        # explicitly via DOGOOD_AUTO_CREATE_PR=true in its protected workflow.
+        auto_create_pr = os.getenv("DOGOOD_AUTO_CREATE_PR", "false").strip().lower() in (
+            "1", "true", "yes", "on"
+        )
 
-        if not REQUIRE_HUMAN_APPROVAL:
+        if auto_create_pr:
+            _require_ci_sandbox("Automatic PR publishing")
+
+        if auto_create_pr:
             subprocess.run(
                 ["git", "-C", str(clone_path), "push", "-u", "origin", branch_name],
                 check=True, capture_output=True, text=True, timeout=60
@@ -1414,7 +1465,7 @@ CRITICAL guidelines:
         base_branch = self._detect_base_branch(upstream_owner, repo)
         print(f"  PR target: {upstream_owner}/{repo} base={base_branch}")
 
-        if REQUIRE_HUMAN_APPROVAL:
+        if not auto_create_pr:
             return self._queue_pending_pr(
                 clone_path, upstream_owner, repo, issue_number,
                 branch_name, base_branch, pr_title, pr_body

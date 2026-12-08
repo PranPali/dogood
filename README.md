@@ -63,6 +63,71 @@ cp .env.example .env   # add GITHUB_TOKEN and ANTHROPIC_API_KEY
 dogood factory --max-concurrent 4
 ```
 
+## GitHub Actions deployment
+
+This fork includes a daily cloud workflow at `.github/workflows/dogood.yml`.
+The workflow reserves **one issue attempt per UTC day** and uses separate jobs
+for discovery, patch generation, validation, and publishing.
+
+| Job | Credential access | Responsibility |
+|---|---|---|
+| `discover` | `DOGOOD_GITHUB_TOKEN` | Refresh repository/issue rankings and reserve one issue |
+| `agent` | `ANTHROPIC_API_KEY` only | Clone the public upstream repo and create a bounded patch artifact |
+| `validate-patch` | No secrets; no GitHub permissions | Apply the patch, run available checks/tests, reject invalid or stale changes |
+| `publish` | `DOGOOD_GITHUB_TOKEN` only | Create a branch in the user's fork and open a PR after validation |
+
+The agent has no GitHub publishing token and its Claude tool list excludes shell,
+web, and subagent tools. The validation job may execute target-repository tests,
+but it receives no credentials. The publisher consumes only a size-limited,
+path-validated patch artifact; it does not clone or execute the target project.
+Pull requests are opened automatically after validation. **They are never
+automatically merged.** Upstream maintainers retain their normal review/merge
+process.
+
+### Required repository Actions secrets
+
+- `DOGOOD_GITHUB_TOKEN`: a token for the `PranPali` account. It is used in
+  discovery and publishing jobs. For automatic fork/branch/PR creation, grant
+  repository access sufficient to create/update the user's forks and open pull
+  requests on public upstream repositories (a classic PAT with `repo` scope
+  is the broad option; use a fine-grained token with equivalent access where
+  GitHub permits it).
+- `ANTHROPIC_API_KEY`: an Anthropic API key. It is exposed only to the patch
+  generation job. Usage is billed by Anthropic according to the account and
+  selected model.
+
+Do not put either secret in the repository, candidate artifact, or patch
+artifact. The workflow is scheduled for 03:17 UTC (08:47 India Standard Time).
+GitHub scheduled workflows run from the repository's default branch, so the
+workflow must be merged into that branch before the schedule becomes active.
+You can also start it manually with `workflow_dispatch`. Manual runs expose a
+`dry_run` input that defaults to **true**: discovery, agent patch generation,
+and credential-free validation still run, but the publisher is skipped and no
+branch or pull request is created. Set `dry_run: false` only when you
+intentionally want that manual run to publish after validation.
+
+Scheduled runs are also dry-run by default. To enable scheduled publishing
+later, add the repository Actions variable `DOGOOD_DRY_RUN` with the value
+`false`. Leave it unset (or set it to any other value) to keep scheduled runs
+in dry-run mode. This setting does not bypass validation, duplicate-PR checks,
+or the publisher's upstream-base checks.
+
+### Security and validation limits
+
+This is a credential-separated workflow with restricted Claude tools, not a
+kernel-level sandbox or a network-egress-isolated environment. The agent job
+still holds the Anthropic API key while it runs. It does not receive the
+GitHub publishing token, and shell/web tools are disabled, but this should not
+be represented as a mathematically complete isolation boundary.
+
+Validation always checks patch paths, file sizes, whitespace, and Python
+syntax. When a Python project declares pytest, the validation job attempts its
+test suite. Tests run in a separate job with no secrets; projects that require
+additional services or unavailable dependencies may fail validation and will
+not be published. The workflow caches its SQLite daily-attempt state between
+runs; GitHub cache eviction means this is best-effort persistence, not a
+permanent database backup.
+
 ## Architecture
 
 ```
@@ -78,7 +143,8 @@ src/
 ├── db.py              # SQLite schema, migrations, queries
 ├── concurrency.py     # Connection pool, rate limiter, file locking
 ├── telegram.py        # Real-time notifications + two-way chat
-└── rate_coordinator.py # Cross-agent rate limit state
+├── rate_coordinator.py # Cross-agent rate limit state
+└── ci_pipeline.py      # Credential-separated discovery, patch, validation, and publishing
 ```
 
 ## How the Ranking Works

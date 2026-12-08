@@ -39,9 +39,43 @@ def provider(model: str) -> str:
 
 def model_for(role: str) -> str:
     default, needs_tools = ROLES[role]
-    env_override = {"primary": "DOGOOD_PRIMARY_MODEL"}.get(role)
+
+    # Explicit environment settings take precedence over workstation-specific
+    # model preferences, making the same package usable in CI and locally.
+    env_overrides = {
+        "scout": "DOGOOD_SCOUT_MODEL",
+        "primary": "DOGOOD_PRIMARY_MODEL",
+        "reviewer": "DOGOOD_REVIEWER_MODEL",
+        "replies": "DOGOOD_REPLIES_MODEL",
+        "chat": "DOGOOD_CHAT_MODEL",
+    }
+    env_override = env_overrides.get(role)
+    ci_mode = os.getenv("DOGOOD_CI", "false").strip().lower() in ("1", "true", "yes", "on")
+
+    if ci_mode:
+        # Never inherit workstation model preferences or silently fall back to
+        # Antigravity CLI inside GitHub Actions. CI must select providers
+        # explicitly so missing cloud configuration fails before work starts.
+        chosen = os.getenv(env_override, "").strip() if env_override else ""
+        if not chosen:
+            raise RuntimeError(
+                f"{env_override or 'model override'} must be set explicitly in CI for role '{role}'"
+            )
+        if needs_tools and provider(chosen) != "claude":
+            raise RuntimeError(
+                f"{env_override} must select the Claude Agent SDK provider in CI; "
+                "local Antigravity and Gemini text providers cannot run the file-editing solver"
+            )
+        return chosen
+
     if env_override and os.getenv(env_override):
-        default = os.environ[env_override]
+        chosen = os.environ[env_override].strip()
+        if needs_tools and provider(chosen) == "gemini":
+            raise RuntimeError(
+                f"{env_override} must select a file-edit-capable model; Gemini text models cannot run the issue fixer"
+            )
+        return chosen
+
     try:
         chosen = json.loads(MODEL_CHOICE_FILE.read_text()).get(role)
     except Exception:
@@ -100,18 +134,63 @@ def _clean_env() -> dict:
     return {k: v for k, v in os.environ.items() if "CLAUDE" not in k.upper()}
 
 
+def anthropic_generate(model: str, prompt: str, system: str = "", timeout: int = 300) -> str:
+    """Call the Anthropic Messages API for single-shot text roles."""
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if not key:
+        raise RuntimeError("ANTHROPIC_API_KEY is required for Claude models")
+    body = {
+        "model": model,
+        "max_tokens": 4096,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    if system:
+        body["system"] = system
+    req = urllib.request.Request(
+        "https://api.anthropic.com/v1/messages",
+        data=json.dumps(body).encode(),
+        headers={
+            "Content-Type": "application/json",
+            "x-api-key": key,
+            "anthropic-version": "2023-06-01",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            data = json.load(response)
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[-500:]
+        raise RuntimeError(f"Anthropic API error {exc.code}: {detail}") from exc
+    return "".join(
+        block.get("text", "") for block in data.get("content", [])
+        if block.get("type") == "text"
+    ).strip()
+
+
 def complete(role: str, prompt: str, system: str = "", timeout: int = 300, cwd: str | None = None) -> str:
     """Single-shot text answer from the role's model. Raises on failure."""
     model = model_for(role)
     kind = provider(model)
     if kind == "gemini":
         return gemini_generate(model, [{"role": "user", "parts": [{"text": prompt}]}], system, timeout)
-    full = f"{system}\n\n{prompt}" if system else prompt
-    if kind == "agy":
-        cmd = [AGY, "-p", full, "--model", model[4:], "--output-format", "text",
-               "--print-timeout", f"{timeout}s"]
-    else:
+    if kind == "claude":
+        ci_mode = os.getenv("DOGOOD_CI", "false").strip().lower() in ("1", "true", "yes", "on")
+        if ci_mode:
+            # GitHub Actions uses the hosted Messages API. Local installations
+            # retain the Claude Code CLI path because their configured model IDs
+            # may be Claude Code-only IDs rather than public API model IDs.
+            return anthropic_generate(model, prompt, system, timeout)
+        full = f"{system}\n\n{prompt}" if system else prompt
         cmd = ["claude", "-p", full, "--model", model, "--output-format", "text"]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 30,
+                           env=_clean_env(), cwd=cwd)
+        out = (r.stdout or "").strip()
+        if r.returncode != 0 or not out:
+            raise RuntimeError(f"{model} failed (rc={r.returncode}): {(r.stderr or out)[-300:]}")
+        return out
+    full = f"{system}\n\n{prompt}" if system else prompt
+    cmd = [AGY, "-p", full, "--model", model[4:], "--output-format", "text",
+           "--print-timeout", f"{timeout}s"]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 30,
                        env=_clean_env(), cwd=cwd)
     out = (r.stdout or "").strip()

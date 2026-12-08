@@ -2,6 +2,7 @@
 
 import sqlite3
 import json
+from datetime import datetime, timezone
 from src.config import DB_PATH, DATA_DIR
 from src.utils import now_iso
 
@@ -83,6 +84,15 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
             updated_at TIMESTAMP
         );
 
+        CREATE TABLE IF NOT EXISTS daily_issue_attempts (
+            attempt_date TEXT PRIMARY KEY,
+            full_name TEXT NOT NULL,
+            issue_number INTEGER NOT NULL,
+            agent_id TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'claimed',
+            created_at TEXT NOT NULL
+        );
+
         CREATE INDEX IF NOT EXISTS idx_repos_combined_score
             ON repositories(combined_score DESC);
         CREATE INDEX IF NOT EXISTS idx_repos_full_name
@@ -97,6 +107,35 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
             ON contributions(status);
     """)
     conn.commit()
+
+
+def has_daily_issue_attempt(conn: sqlite3.Connection) -> bool:
+    """Return whether an autonomous issue attempt has already been reserved today."""
+    today = datetime.now(timezone.utc).date().isoformat()
+    return conn.execute(
+        "SELECT 1 FROM daily_issue_attempts WHERE attempt_date = ? LIMIT 1",
+        (today,),
+    ).fetchone() is not None
+
+
+def claim_daily_issue_attempt(
+    conn: sqlite3.Connection, full_name: str, issue_number: int, agent_id: str
+) -> bool:
+    """Atomically reserve today's single autonomous issue attempt.
+
+    The primary key on UTC date makes this safe against duplicate workflow
+    dispatches and concurrent factory starts. A failed attempt still consumes
+    the day's slot; retrying a different issue requires the next UTC day.
+    """
+    today = datetime.now(timezone.utc).date().isoformat()
+    cursor = conn.execute(
+        """INSERT OR IGNORE INTO daily_issue_attempts
+           (attempt_date, full_name, issue_number, agent_id, status, created_at)
+           VALUES (?, ?, ?, ?, 'claimed', ?)""",
+        (today, full_name, int(issue_number), agent_id, now_iso()),
+    )
+    conn.commit()
+    return cursor.rowcount == 1
 
 
 def upsert_repository(conn: sqlite3.Connection, repo: dict) -> int:
