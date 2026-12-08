@@ -46,7 +46,10 @@ def _run(command: list[str], *, cwd: Path | None = None, timeout: int = 300) -> 
 
 
 def _safe_path(value: str) -> str:
-    if not isinstance(value, str) or not value or "\\" in value or "\x00" in value:
+    if (
+        not isinstance(value, str) or not value or "\\" in value
+        or any(ord(char) < 32 or ord(char) == 127 for char in value)
+    ):
         raise ValueError("Patch contains an invalid file path.")
     path = PurePosixPath(value)
     if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
@@ -138,7 +141,7 @@ def _load_json(path: str) -> dict:
 
 def export_candidate(output: str) -> bool:
     from src.db import get_connection, get_top_issues, claim_daily_issue_attempt
-    from src.config import SUPPORTED_LANGUAGES, SKIP_LABELS, BLOCKED_ORGS, BLOCKED_REPOS
+    from src.config import SUPPORTED_LANGUAGES, SKIP_LABELS, BEGINNER_LABELS, BLOCKED_ORGS, BLOCKED_REPOS
 
     conn = get_connection()
     candidates = get_top_issues(conn, limit=100)
@@ -158,7 +161,10 @@ def export_candidate(output: str) -> bool:
             labels = json.loads(issue.get("labels") or "[]")
         except (TypeError, json.JSONDecodeError):
             labels = []
-        if {str(label).lower() for label in labels} & SKIP_LABELS:
+        normalized_labels = {str(label).lower() for label in labels}
+        if normalized_labels & (SKIP_LABELS | BEGINNER_LABELS):
+            continue
+        if issue.get("is_assigned"):
             continue
         body = issue.get("body") or ""
         title = issue.get("title") or ""
