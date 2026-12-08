@@ -47,3 +47,14 @@ def test_patch_rejects_duplicate_paths():
 def test_patch_rejects_invalid_base_sha():
     with pytest.raises(ValueError, match="base commit"):
         validate_patch_document(_patch(base_sha="not-a-sha"))
+
+
+def test_patch_preserves_only_regular_or_executable_file_modes():
+    document = _patch(files=[{"path": "bin/tool", "content": "#!/bin/sh\\n", "mode": "100755"}])
+    assert validate_patch_document(document)["files"][0]["mode"] == "100755"
+
+
+def test_patch_rejects_symlink_file_mode():
+    document = _patch(files=[{"path": "link", "content": "target", "mode": "120000"}])
+    with pytest.raises(ValueError, match="file mode"):
+        validate_patch_document(document)
