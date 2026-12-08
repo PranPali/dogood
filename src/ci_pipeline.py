@@ -293,7 +293,10 @@ Instructions:
     # into the model subprocess. The Anthropic key is the only credential it needs.
     api_key = os.environ["ANTHROPIC_API_KEY"]
     clean_home = Path("/tmp/dogood-agent-home")
-    clean_home.mkdir(parents=True, exist_ok=True)
+    if clean_home.exists():
+        import shutil
+        shutil.rmtree(clean_home)
+    clean_home.mkdir(parents=True, exist_ok=True, mode=0o700)
     safe_environment = {
         key: os.environ[key]
         for key in (
