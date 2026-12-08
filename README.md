@@ -65,28 +65,24 @@ dogood factory --max-concurrent 4
 
 ## GitHub Actions deployment
 
-This fork includes a daily GitHub Actions workflow at `.github/workflows/dogood.yml`.
-It runs discovery/ranking and then processes at most one eligible issue per run.
-The workflow uses a Claude model through the Anthropic API/Claude Code CLI; it does
-not require the original maintainer's local Antigravity or Telegram setup.
+This fork includes a daily discovery workflow at `.github/workflows/dogood.yml`.
+It runs `dogood maintain` to discover repositories/issues and refresh ranking
+data. **It does not run the autonomous issue fixer or publish pull requests yet.**
 
-Before enabling it, add these repository Actions secrets under
-**Settings → Secrets and variables → Actions**:
+That restriction is intentional: the current solver gives an AI agent shell
+access inside third-party repositories while the job has GitHub credentials.
+Before enabling unattended issue fixing, the agent execution must be isolated
+from credentials so untrusted repository scripts cannot exfiltrate tokens.
 
-- `DOGOOD_GITHUB_TOKEN`: a token for the `PranPali` account with access to
-  create forks and push branches to your forks, and open pull requests against
-  public upstream repositories. Keep it in Actions secrets; never commit it.
-- `ANTHROPIC_API_KEY`: an Anthropic API key with available API billing/credits.
+Add the following repository Actions secret to enable discovery:
 
-The scheduled run is configured to submit a pull request only after the existing
-ethics checks, issue-quality checks, fix validation, and independent acceptance
-review pass. It does not merge pull requests. A manual **Run workflow** starts
-with PR creation disabled; enable the `create_prs` input only when you want that
-manual run to publish a qualifying PR.
+- `DOGOOD_GITHUB_TOKEN`: a token for the `PranPali` account that can read public
+  repositories and use GitHub's repository search/API. Keep it in Actions
+  secrets; never commit it.
 
-The workflow persists the SQLite database and state between runs using the
-GitHub Actions cache. GitHub-hosted runners are temporary, so this cache is
-best-effort state persistence rather than a permanent database backup.
+The workflow caches the SQLite database and state between runs. GitHub-hosted
+runners are temporary, so this cache is best-effort state persistence rather
+than a permanent database backup.
 
 ## Architecture
 
