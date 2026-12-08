@@ -1,6 +1,6 @@
 import sqlite3
 
-from src.db import claim_daily_issue_attempt
+from src.db import claim_daily_issue_attempt, has_daily_issue_attempt
 
 
 def _connection():
@@ -42,3 +42,11 @@ def test_failed_attempt_still_consumes_daily_slot():
     conn.commit()
 
     assert claim_daily_issue_attempt(conn, "owner/another", 8, "agent-2") is False
+
+
+def test_daily_limit_is_visible_before_starting_another_work_item():
+    conn = _connection()
+
+    assert has_daily_issue_attempt(conn) is False
+    assert claim_daily_issue_attempt(conn, "owner/repo", 21, "agent-1") is True
+    assert has_daily_issue_attempt(conn) is True
