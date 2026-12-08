@@ -1,0 +1,49 @@
+import pytest
+
+from src.ci_pipeline import validate_patch_document, _safe_path
+
+
+def _patch(**updates):
+    document = {
+        "schema_version": 1,
+        "full_name": "example/project",
+        "issue_number": 42,
+        "base_branch": "main",
+        "base_sha": "a" * 40,
+        "files": [{"path": "src/fix.py", "content": "print('fixed')\n"}],
+    }
+    document.update(updates)
+    return document
+
+
+def test_valid_patch_document_is_accepted():
+    assert validate_patch_document(_patch())["files"][0]["path"] == "src/fix.py"
+
+
+@pytest.mark.parametrize("path", [
+    "../outside.txt", "/tmp/escape", ".git/config",
+    ".github/workflows/ci.yml", "src\\bad.py",
+])
+def test_unsafe_paths_are_rejected(path):
+    with pytest.raises(ValueError):
+        _safe_path(path)
+
+
+def test_patch_rejects_too_many_files():
+    document = _patch(files=[{"path": f"src/{i}.py", "content": "x"} for i in range(21)])
+    with pytest.raises(ValueError, match="between 1 and 20"):
+        validate_patch_document(document)
+
+
+def test_patch_rejects_duplicate_paths():
+    document = _patch(files=[
+        {"path": "src/a.py", "content": "a"},
+        {"path": "src/a.py", "content": "b"},
+    ])
+    with pytest.raises(ValueError, match="Duplicate"):
+        validate_patch_document(document)
+
+
+def test_patch_rejects_invalid_base_sha():
+    with pytest.raises(ValueError, match="base commit"):
+        validate_patch_document(_patch(base_sha="not-a-sha"))
