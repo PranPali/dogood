@@ -17,12 +17,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out dogood
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
         with:
           persist-credentials: false
           submodules: false
 
-      - name: Set up Python
+      # The upstream repository contains a gitlink for awesome-for-beginners
+      # but no matching .gitmodules URL. Remove only that broken gitlink from
+      # this runner's temporary index so checkout's post-job cleanup can run.
+      - name: Work around malformed upstream submodule metadata
+        shell: bash
+        run: |
+          if git ls-files --stage | grep -q '^160000 .*awesome-for-beginners      - name: Set up Python
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
@@ -66,6 +72,131 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dogood
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Configure Git commit identity
+        run: |
+          git config --global user.name "Pran Pali"
+          git config --global user.email "190060268+PranPali@users.noreply.github.com"
+
+      - name: Restore dogood database and state
+        uses: actions/cache/restore@v4
+        with:
+          path: data/
+          key: ${{ runner.os }}-dogood-state-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-dogood-state-${{ github.ref_name }}-
+
+      - name: Run daily discovery and ranking
+        run: dogood maintain --min-stars 1000
+
+      - name: Save dogood database and state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/
+          key: ${{ runner.os }}-dogood-state-${{ github.ref_name }}-${{ github.run_id }}
+; then
+            git update-index --force-remove -- awesome-for-beginners
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dogood
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Verify installed CLI entry point
+        run: |
+          python -c "import src.cli; print('dogood CLI import OK')"
+          dogood --help
+
+      - name: Test daily issue execution guard
+        run: pytest -q tests/test_daily_issue_limit.py
+
+  discover:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: dogood-automation
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GITHUB_USERNAME: PranPali
+      GITHUB_TOKEN: ${{ secrets.DOGOOD_GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.DOGOOD_GITHUB_TOKEN }}
+      DOGOOD_CI: "true"
+      WORK_DIR: /tmp/dogood-workdir
+
+    steps:
+      - name: Check required secrets
+        shell: bash
+        run: |
+          test -n "$GITHUB_TOKEN" || { echo "::error::Add DOGOOD_GITHUB_TOKEN in repository Actions secrets."; exit 1; }
+
+      - name: Check out dogood
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          submodules: false
+
+      # The upstream repository contains a gitlink for awesome-for-beginners
+      # but no matching .gitmodules URL. Remove only that broken gitlink from
+      # this runner's temporary index so checkout's post-job cleanup can run.
+      - name: Work around malformed upstream submodule metadata
+        shell: bash
+        run: |
+          if git ls-files --stage | grep -q '^160000 .*awesome-for-beginners      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dogood
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Configure Git commit identity
+        run: |
+          git config --global user.name "Pran Pali"
+          git config --global user.email "190060268+PranPali@users.noreply.github.com"
+
+      - name: Restore dogood database and state
+        uses: actions/cache/restore@v4
+        with:
+          path: data/
+          key: ${{ runner.os }}-dogood-state-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-dogood-state-${{ github.ref_name }}-
+
+      - name: Run daily discovery and ranking
+        run: dogood maintain --min-stars 1000
+
+      - name: Save dogood database and state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/
+          key: ${{ runner.os }}-dogood-state-${{ github.ref_name }}-${{ github.run_id }}
+; then
+            git update-index --force-remove -- awesome-for-beginners
+          fi
 
       - name: Set up Python
         uses: actions/setup-python@v6
