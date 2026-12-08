@@ -6,6 +6,7 @@ on:
       - master
   push:
     branches:
+      - master
       - codex/github-actions-adaptation
   schedule:
     - cron: "17 3 * * *"
