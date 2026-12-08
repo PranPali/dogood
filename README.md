@@ -63,6 +63,31 @@ cp .env.example .env   # add GITHUB_TOKEN and ANTHROPIC_API_KEY
 dogood factory --max-concurrent 4
 ```
 
+## GitHub Actions deployment
+
+This fork includes a daily GitHub Actions workflow at `.github/workflows/dogood.yml`.
+It runs discovery/ranking and then processes at most one eligible issue per run.
+The workflow uses a Claude model through the Anthropic API/Claude Code CLI; it does
+not require the original maintainer's local Antigravity or Telegram setup.
+
+Before enabling it, add these repository Actions secrets under
+**Settings → Secrets and variables → Actions**:
+
+- `DOGOOD_GITHUB_TOKEN`: a token for the `PranPali` account with access to
+  create forks and push branches to your forks, and open pull requests against
+  public upstream repositories. Keep it in Actions secrets; never commit it.
+- `ANTHROPIC_API_KEY`: an Anthropic API key with available API billing/credits.
+
+The scheduled run is configured to submit a pull request only after the existing
+ethics checks, issue-quality checks, fix validation, and independent acceptance
+review pass. It does not merge pull requests. A manual **Run workflow** starts
+with PR creation disabled; enable the `create_prs` input only when you want that
+manual run to publish a qualifying PR.
+
+The workflow persists the SQLite database and state between runs using the
+GitHub Actions cache. GitHub-hosted runners are temporary, so this cache is
+best-effort state persistence rather than a permanent database backup.
+
 ## Architecture
 
 ```
