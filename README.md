@@ -100,7 +100,17 @@ Do not put either secret in the repository, candidate artifact, or patch
 artifact. The workflow is scheduled for 03:17 UTC (08:47 India Standard Time).
 GitHub scheduled workflows run from the repository's default branch, so the
 workflow must be merged into that branch before the schedule becomes active.
-You can also start it manually with `workflow_dispatch`.
+You can also start it manually with `workflow_dispatch`. Manual runs expose a
+`dry_run` input that defaults to **true**: discovery, agent patch generation,
+and credential-free validation still run, but the publisher is skipped and no
+branch or pull request is created. Set `dry_run: false` only when you
+intentionally want that manual run to publish after validation.
+
+Scheduled runs are also dry-run by default. To enable scheduled publishing
+later, add the repository Actions variable `DOGOOD_DRY_RUN` with the value
+`false`. Leave it unset (or set it to any other value) to keep scheduled runs
+in dry-run mode. This setting does not bypass validation, duplicate-PR checks,
+or the publisher's upstream-base checks.
 
 ### Security and validation limits
 
