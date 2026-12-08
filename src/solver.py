@@ -1122,6 +1122,11 @@ CRITICAL guidelines:
                                             "api key is invalid"]
 
                     if any(p in result_lower for p in billing_patterns) or any(p in result_lower for p in auth_patterns_result) or "error result: success" in err_str or "disabled claude subscription access" in err_str:
+                        if os.getenv("DOGOOD_CI", "false").strip().lower() in ("1", "true", "yes", "on"):
+                            raise RuntimeError(
+                                "Claude Agent SDK failed in CI; automatic local-provider fallback is disabled. "
+                                "Check ANTHROPIC_API_KEY and DOGOOD_PRIMARY_MODEL."
+                            ) from e
                         print("  [DELEGATION] Primary driver (Fable 5.1) delegating fix execution to Gemini 3.8 Flash...", flush=True)
                         from src.llm import run_agent_in
                         try:
