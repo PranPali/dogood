@@ -60,7 +60,7 @@ jobs:
       - name: Run daily discovery and ranking
         run: dogood maintain --min-stars 1000
 
-       - name: Save dogood database and state
+      - name: Save dogood database and state
         if: always()
         uses: actions/cache/save@v4
         with:
