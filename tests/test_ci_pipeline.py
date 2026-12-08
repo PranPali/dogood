@@ -135,3 +135,19 @@ def test_groq_agent_tool_allowlist_rejects_unknown_tools(tmp_path):
 
     with pytest.raises(ValueError, match="not allowed"):
         _execute_groq_tool(tmp_path, "run_shell", {"command": "id"})
+
+
+
+def test_candidate_selection_allows_beginner_friendly_labels():
+    from src.ci_pipeline import _has_non_actionable_labels
+    from src.config import SKIP_LABELS
+
+    assert not _has_non_actionable_labels(["good first issue", "bug"], SKIP_LABELS)
+    assert not _has_non_actionable_labels(["help wanted"], SKIP_LABELS)
+
+
+def test_candidate_selection_rejects_non_actionable_labels():
+    from src.ci_pipeline import _has_non_actionable_labels
+    from src.config import SKIP_LABELS
+
+    assert _has_non_actionable_labels(["bug", "wontfix"], SKIP_LABELS)
