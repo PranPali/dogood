@@ -58,3 +58,41 @@ def test_patch_rejects_symlink_file_mode():
     document = _patch(files=[{"path": "link", "content": "target", "mode": "120000"}])
     with pytest.raises(ValueError, match="file mode"):
         validate_patch_document(document)
+
+
+def test_candidate_document_requires_consistent_repo_and_issue_url():
+    from src.ci_pipeline import validate_candidate_document
+
+    candidate = {
+        "schema_version": 1,
+        "full_name": "example/project",
+        "owner": "example",
+        "repo": "project",
+        "issue_number": 42,
+        "title": "Bug",
+        "body": "A sufficiently described issue.",
+        "labels": ["bug"],
+        "issue_url": "https://github.com/example/project/issues/42",
+    }
+    assert validate_candidate_document(candidate) == candidate
+    candidate["issue_url"] = "https://github.com/attacker/other/issues/42"
+    with pytest.raises(ValueError, match="URL"):
+        validate_candidate_document(candidate)
+
+
+def test_candidate_document_rejects_path_like_repo_fields():
+    from src.ci_pipeline import validate_candidate_document
+
+    candidate = {
+        "schema_version": 1,
+        "full_name": "example/project",
+        "owner": "example",
+        "repo": "../escape",
+        "issue_number": 42,
+        "title": "Bug",
+        "body": "Description",
+        "labels": [],
+        "issue_url": "https://github.com/example/project/issues/42",
+    }
+    with pytest.raises(ValueError, match="owner/repository"):
+        validate_candidate_document(candidate)
