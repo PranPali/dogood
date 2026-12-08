@@ -141,9 +141,20 @@ def _load_json(path: str) -> dict:
         return json.load(handle)
 
 
+def _has_non_actionable_labels(labels: list[str], skip_labels: set[str]) -> bool:
+    """Return whether an issue has a label that makes it unsuitable to fix.
+
+    Beginner-friendly labels describe contribution difficulty, not whether
+    the issue is actionable, so they remain eligible for the daily agent.
+    """
+    normalized = {str(label).strip().casefold() for label in labels}
+    blocked = {str(label).strip().casefold() for label in skip_labels}
+    return bool(normalized & blocked)
+
+
 def export_candidate(output: str) -> bool:
     from src.db import get_connection, get_top_issues, claim_daily_issue_attempt
-    from src.config import SUPPORTED_LANGUAGES, SKIP_LABELS, BEGINNER_LABELS, BLOCKED_ORGS, BLOCKED_REPOS
+    from src.config import SUPPORTED_LANGUAGES, SKIP_LABELS, BLOCKED_ORGS, BLOCKED_REPOS
 
     conn = get_connection()
     candidates = get_top_issues(conn, limit=100)
@@ -163,8 +174,7 @@ def export_candidate(output: str) -> bool:
             labels = json.loads(issue.get("labels") or "[]")
         except (TypeError, json.JSONDecodeError):
             labels = []
-        normalized_labels = {str(label).lower() for label in labels}
-        if normalized_labels & (SKIP_LABELS | BEGINNER_LABELS):
+        if _has_non_actionable_labels(labels, SKIP_LABELS):
             continue
         if issue.get("is_assigned"):
             continue
