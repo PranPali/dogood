@@ -65,27 +65,58 @@ dogood factory --max-concurrent 4
 
 ## GitHub Actions deployment
 
-This fork includes a daily discovery workflow at `.github/workflows/dogood.yml`.
-It runs `dogood maintain` to discover repositories/issues and refresh ranking
-data. **It does not run the autonomous issue fixer or publish pull requests yet.**
+This fork includes a daily cloud workflow at `.github/workflows/dogood.yml`.
+The workflow reserves **one issue attempt per UTC day** and uses separate jobs
+for discovery, patch generation, validation, and publishing.
 
-That restriction is intentional: the current solver gives an AI agent shell
-access inside third-party repositories while the job has GitHub credentials.
-Before enabling unattended issue fixing, the agent execution must be isolated
-from credentials so untrusted repository scripts cannot exfiltrate tokens.
+| Job | Credential access | Responsibility |
+|---|---|---|
+| `discover` | `DOGOOD_GITHUB_TOKEN` | Refresh repository/issue rankings and reserve one issue |
+| `agent` | `ANTHROPIC_API_KEY` only | Clone the public upstream repo and create a bounded patch artifact |
+| `validate-patch` | No secrets; no GitHub permissions | Apply the patch, run available checks/tests, reject invalid or stale changes |
+| `publish` | `DOGOOD_GITHUB_TOKEN` only | Create a branch in the user's fork and open a PR after validation |
 
-Add the following repository Actions secret to enable discovery:
+The agent has no GitHub publishing token and its Claude tool list excludes shell,
+web, and subagent tools. The validation job may execute target-repository tests,
+but it receives no credentials. The publisher consumes only a size-limited,
+path-validated patch artifact; it does not clone or execute the target project.
+Pull requests are opened automatically after validation. **They are never
+automatically merged.** Upstream maintainers retain their normal review/merge
+process.
 
-- `DOGOOD_GITHUB_TOKEN`: a token for the `PranPali` account that can read public
-  repositories and use GitHub's repository search/API. Keep it in Actions
-  secrets; never commit it.
-- `ANTHROPIC_API_KEY`: an Anthropic API key used by the cloud discovery and
-  ranking roles. Keep it in Actions secrets; never commit it. Usage is billed
-  by Anthropic according to your API account and model.
+### Required repository Actions secrets
 
-The workflow caches the SQLite database and state between runs. GitHub-hosted
-runners are temporary, so this cache is best-effort state persistence rather
-than a permanent database backup.
+- `DOGOOD_GITHUB_TOKEN`: a token for the `PranPali` account. It is used in
+  discovery and publishing jobs. For automatic fork/branch/PR creation, grant
+  repository access sufficient to create/update the user's forks and open pull
+  requests on public upstream repositories (a classic PAT with `repo` scope
+  is the broad option; use a fine-grained token with equivalent access where
+  GitHub permits it).
+- `ANTHROPIC_API_KEY`: an Anthropic API key. It is exposed only to the patch
+  generation job. Usage is billed by Anthropic according to the account and
+  selected model.
+
+Do not put either secret in the repository, candidate artifact, or patch
+artifact. The workflow is scheduled for 03:17 UTC (08:47 India Standard Time).
+GitHub scheduled workflows run from the repository's default branch, so the
+workflow must be merged into that branch before the schedule becomes active.
+You can also start it manually with `workflow_dispatch`.
+
+### Security and validation limits
+
+This is a credential-separated workflow with restricted Claude tools, not a
+kernel-level sandbox or a network-egress-isolated environment. The agent job
+still holds the Anthropic API key while it runs. It does not receive the
+GitHub publishing token, and shell/web tools are disabled, but this should not
+be represented as a mathematically complete isolation boundary.
+
+Validation always checks patch paths, file sizes, whitespace, and Python
+syntax. When a Python project declares pytest, the validation job attempts its
+test suite. Tests run in a separate job with no secrets; projects that require
+additional services or unavailable dependencies may fail validation and will
+not be published. The workflow caches its SQLite daily-attempt state between
+runs; GitHub cache eviction means this is best-effort persistence, not a
+permanent database backup.
 
 ## Architecture
 
