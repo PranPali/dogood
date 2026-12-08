@@ -955,6 +955,18 @@ class Solver:
 
         guidelines = guidelines or {}
 
+        # Fail closed in CI until the agent is placed behind an isolated
+        # filesystem/network boundary and credentials are kept outside it.
+        if (
+            os.getenv("DOGOOD_CI", "false").strip().lower() in ("1", "true", "yes", "on")
+            and os.getenv("DOGOOD_AGENT_SANDBOXED", "false").strip().lower()
+            not in ("1", "true", "yes", "on")
+        ):
+            raise RuntimeError(
+                "Autonomous fixing is disabled in CI until credential-isolated "
+                "agent sandboxing is configured."
+            )
+
         # Build guidelines section for the prompt
         guidelines_section = ""
         if guidelines.get("contributing"):
@@ -1346,6 +1358,17 @@ CRITICAL guidelines:
         auto_create_pr = os.getenv("DOGOOD_AUTO_CREATE_PR", "false").strip().lower() in (
             "1", "true", "yes", "on"
         )
+
+        if (
+            auto_create_pr
+            and os.getenv("DOGOOD_CI", "false").strip().lower() in ("1", "true", "yes", "on")
+            and os.getenv("DOGOOD_AGENT_SANDBOXED", "false").strip().lower()
+            not in ("1", "true", "yes", "on")
+        ):
+            raise RuntimeError(
+                "Automatic PR publishing is disabled in CI until credential-isolated "
+                "agent sandboxing is configured."
+            )
 
         if auto_create_pr:
             subprocess.run(
