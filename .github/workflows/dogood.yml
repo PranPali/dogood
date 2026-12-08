@@ -6,7 +6,13 @@ on:
       - codex/github-actions-adaptation
   schedule:
     - cron: "17 3 * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Generate and validate a patch without opening a pull request"
+        type: boolean
+        required: true
+        default: true
 
 permissions:
   contents: read
@@ -53,7 +59,7 @@ jobs:
   discover:
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref_name == github.event.repository.default_branch
     outputs:
-      candidate_found: \${{ steps.export.outputs.found }}
+      candidate_found: ${{ steps.export.outputs.found }}
     concurrency:
       group: dogood-automation
       cancel-in-progress: false
@@ -63,8 +69,8 @@ jobs:
       contents: read
     env:
       GITHUB_USERNAME: PranPali
-      GITHUB_TOKEN: \${{ secrets.DOGOOD_GITHUB_TOKEN }}
-      GH_TOKEN: \${{ secrets.DOGOOD_GITHUB_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.DOGOOD_GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.DOGOOD_GITHUB_TOKEN }}
       DOGOOD_CI: "true"
       DOGOOD_PRIMARY_MODEL: claude-opus-4-6
       DOGOOD_REVIEWER_MODEL: claude-opus-4-6
@@ -103,9 +109,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: data/
-          key: \${{ runner.os }}-dogood-state-\${{ github.ref_name }}-\${{ github.run_id }}
+          key: ${{ runner.os }}-dogood-state-${{ github.ref_name }}-${{ github.run_id }}
           restore-keys: |
-            \${{ runner.os }}-dogood-state-\${{ github.ref_name }}-
+            ${{ runner.os }}-dogood-state-${{ github.ref_name }}-
       - name: Run daily discovery and ranking
         run: dogood maintain --min-stars 1000
       - name: Reserve one issue for today's attempt
@@ -131,7 +137,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: data/
-          key: \${{ runner.os }}-dogood-state-\${{ github.ref_name }}-\${{ github.run_id }}
+          key: ${{ runner.os }}-dogood-state-${{ github.ref_name }}-${{ github.run_id }}
 
   agent:
     needs: discover
@@ -140,11 +146,11 @@ jobs:
     timeout-minutes: 90
     permissions: {}
     outputs:
-      patch_found: \${{ steps.generate.outputs.found }}
+      patch_found: ${{ steps.generate.outputs.found }}
     env:
       DOGOOD_CI: "true"
       DOGOOD_PRIMARY_MODEL: claude-opus-4-6
-      ANTHROPIC_API_KEY: \${{ secrets.ANTHROPIC_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
       - name: Check model credential
         shell: bash
@@ -237,13 +243,13 @@ jobs:
 
   publish:
     needs: [discover, agent, validate-patch]
-    if: needs.agent.outputs.patch_found == 'true' && needs.validate-patch.result == 'success'
+    if: needs.agent.outputs.patch_found == 'true' && needs.validate-patch.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.dry_run == false) || (github.event_name == 'schedule' && vars.DOGOOD_DRY_RUN == 'false'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions: {}
     env:
       GITHUB_USERNAME: PranPali
-      DOGOOD_GITHUB_TOKEN: \${{ secrets.DOGOOD_GITHUB_TOKEN }}
+      DOGOOD_GITHUB_TOKEN: ${{ secrets.DOGOOD_GITHUB_TOKEN }}
     steps:
       - name: Check publishing credential
         shell: bash
