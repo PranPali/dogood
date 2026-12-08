@@ -263,6 +263,14 @@ Instructions:
             raise ValueError(f"Agent attempted an unsupported file operation: {status_line}")
         safe = _safe_path(relative)
         file_path = checkout / safe
+        resolved = file_path.resolve()
+        if checkout.resolve() not in resolved.parents:
+            raise ValueError(f"Patch path resolves outside the checkout: {safe}")
+        current = checkout
+        for part in PurePosixPath(safe).parts[:-1]:
+            current = current / part
+            if current.is_symlink():
+                raise ValueError(f"Patch traverses a repository symlink: {safe}")
         if file_path.is_symlink() or not file_path.is_file():
             raise ValueError(f"Patch contains a non-regular file: {safe}")
         raw = file_path.read_bytes()
@@ -373,8 +381,8 @@ def publish_patch(patch_path: str, candidate_path: str) -> str:
     try:
         fork = api.request("GET", f"/repos/{username}/{repo}")
         parent = (fork.get("parent") or {}).get("full_name")
-        if parent and parent.lower() != upstream.lower():
-            raise RuntimeError(f"{username}/{repo} exists but is not a fork of {upstream}.")
+        if not parent or parent.lower() != upstream.lower():
+            raise RuntimeError(f"{username}/{repo} exists but is not a verified fork of {upstream}.")
     except RuntimeError as error:
         if "failed (404)" not in str(error):
             raise
