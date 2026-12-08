@@ -5,7 +5,6 @@ on:
     branches:
       - codex/github-actions-adaptation
   schedule:
-    # Daily at 03:17 UTC (08:47 India Standard Time).
     - cron: "17 3 * * *"
   workflow_dispatch: {}
 
@@ -21,52 +20,51 @@ jobs:
         shell: bash
         run: |
           git init
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git -c protocol.version=2 fetch --depth=1 origin "${GITHUB_SHA}"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --depth=1 origin "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
-
       - name: Remove malformed submodule gitlink from runner index
         shell: bash
         run: |
           if git ls-files --stage | grep -qE '^160000 .*awesome-for-beginners$'; then
             git update-index --force-remove -- awesome-for-beginners
           fi
-
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip
-
       - name: Install dogood
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
-
       - name: Verify installed CLI entry point
         run: |
           python -c "import src.cli; print('dogood CLI import OK')"
           dogood --help
-
-      - name: Test daily issue execution guard and CI model selection
+      - name: Test CI pipeline and security policies
         env:
           DOGOOD_CI: "true"
           DOGOOD_PRIMARY_MODEL: claude-opus-4-6
           DOGOOD_REVIEWER_MODEL: claude-opus-4-6
-        run: pytest -q tests/test_daily_issue_limit.py tests/test_ci_model_config.py tests/test_ci_agent_tool_policy.py tests/test_llm_provider_routing.py
+        run: |
+          pytest -q tests/test_daily_issue_limit.py tests/test_ci_model_config.py tests/test_ci_agent_tool_policy.py tests/test_llm_provider_routing.py tests/test_ci_pipeline.py
 
   discover:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    outputs:
+      candidate_found: \${{ steps.export.outputs.found }}
     concurrency:
       group: dogood-automation
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
     env:
       GITHUB_USERNAME: PranPali
-      GITHUB_TOKEN: ${{ secrets.DOGOOD_GITHUB_TOKEN }}
-      GH_TOKEN: ${{ secrets.DOGOOD_GITHUB_TOKEN }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GITHUB_TOKEN: \${{ secrets.DOGOOD_GITHUB_TOKEN }}
+      GH_TOKEN: \${{ secrets.DOGOOD_GITHUB_TOKEN }}
       DOGOOD_CI: "true"
       DOGOOD_PRIMARY_MODEL: claude-opus-4-6
       DOGOOD_REVIEWER_MODEL: claude-opus-4-6
@@ -74,59 +72,204 @@ jobs:
       DOGOOD_REPLIES_MODEL: claude-opus-4-6
       DOGOOD_CHAT_MODEL: claude-opus-4-6
       WORK_DIR: /tmp/dogood-workdir
-
     steps:
-      - name: Check required secrets
+      - name: Check discovery credential
         shell: bash
         run: |
           test -n "$GITHUB_TOKEN" || { echo "::error::Add DOGOOD_GITHUB_TOKEN in repository Actions secrets."; exit 1; }
-          test -n "$ANTHROPIC_API_KEY" || { echo "::error::Add ANTHROPIC_API_KEY in repository Actions secrets."; exit 1; }
-
       - name: Fetch dogood source without checkout post-cleanup
         shell: bash
         run: |
           git init
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git -c protocol.version=2 fetch --depth=1 origin "${GITHUB_SHA}"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --depth=1 origin "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
-
       - name: Remove malformed submodule gitlink from runner index
         shell: bash
         run: |
           if git ls-files --stage | grep -qE '^160000 .*awesome-for-beginners$'; then
             git update-index --force-remove -- awesome-for-beginners
           fi
-
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip
-
       - name: Install dogood
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
-
-      - name: Configure Git commit identity
-        run: |
-          git config --global user.name "Pran Pali"
-          git config --global user.email "190060268+PranPali@users.noreply.github.com"
-
-      - name: Restore dogood database and state
+      - name: Restore dogood database and daily limit
         uses: actions/cache/restore@v4
         with:
           path: data/
-          key: ${{ runner.os }}-dogood-state-${{ github.ref_name }}-${{ github.run_id }}
+          key: \${{ runner.os }}-dogood-state-\${{ github.ref_name }}-\${{ github.run_id }}
           restore-keys: |
-            ${{ runner.os }}-dogood-state-${{ github.ref_name }}-
-
+            \${{ runner.os }}-dogood-state-\${{ github.ref_name }}-
       - name: Run daily discovery and ranking
         run: dogood maintain --min-stars 1000
-
-      - name: Save dogood database and state
+      - name: Reserve one issue for today's attempt
+        id: export
+        shell: bash
+        run: |
+          python -m src.ci_pipeline export-candidate --output candidate.json
+          if test -s candidate.json; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload reserved issue
+        if: steps.export.outputs.found == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dogood-candidate
+          path: candidate.json
+          if-no-files-found: error
+          retention-days: 2
+      - name: Save dogood database and daily limit
         if: always()
         uses: actions/cache/save@v4
         with:
           path: data/
-          key: ${{ runner.os }}-dogood-state-${{ github.ref_name }}-${{ github.run_id }}
+          key: \${{ runner.os }}-dogood-state-\${{ github.ref_name }}-\${{ github.run_id }}
+
+  agent:
+    needs: discover
+    if: needs.discover.outputs.candidate_found == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions: {}
+    outputs:
+      patch_found: \${{ steps.generate.outputs.found }}
+    env:
+      DOGOOD_CI: "true"
+      DOGOOD_PRIMARY_MODEL: claude-opus-4-6
+      ANTHROPIC_API_KEY: \${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - name: Check model credential
+        shell: bash
+        run: |
+          test -n "$ANTHROPIC_API_KEY" || { echo "::error::Add ANTHROPIC_API_KEY in repository Actions secrets."; exit 1; }
+      - name: Fetch dogood agent code
+        shell: bash
+        run: |
+          git init
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Remove malformed submodule gitlink from runner index
+        shell: bash
+        run: |
+          if git ls-files --stage | grep -qE '^160000 .*awesome-for-beginners$'; then
+            git update-index --force-remove -- awesome-for-beginners
+          fi
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install dogood agent dependencies
+        run: pip install -e .
+      - name: Download reserved issue
+        uses: actions/download-artifact@v4
+        with:
+          name: dogood-candidate
+      - name: Generate isolated patch
+        id: generate
+        shell: bash
+        run: |
+          set +e
+          python -m src.ci_pipeline generate-patch --candidate candidate.json --output patch.json
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ] && test -s patch.json; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          elif [ "$status" -eq 2 ]; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          else
+            exit "$status"
+          fi
+      - name: Upload patch artifact
+        if: steps.generate.outputs.found == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dogood-patch
+          path: patch.json
+          if-no-files-found: error
+          retention-days: 2
+
+  validate-patch:
+    needs: [discover, agent]
+    if: needs.agent.outputs.patch_found == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions: {}
+    steps:
+      - name: Fetch dogood validation code
+        shell: bash
+        run: |
+          git init
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Remove malformed submodule gitlink from runner index
+        shell: bash
+        run: |
+          if git ls-files --stage | grep -qE '^160000 .*awesome-for-beginners$'; then
+            git update-index --force-remove -- awesome-for-beginners
+          fi
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install test runner
+        run: pip install pytest
+      - name: Download issue and patch artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dogood-*
+          merge-multiple: true
+      - name: Validate patch and run repository tests
+        run: |
+          python -m src.ci_pipeline validate-patch \
+            --patch patch.json \
+            --candidate candidate.json \
+            --workspace "$RUNNER_TEMP/dogood-validation"
+
+  publish:
+    needs: [discover, agent, validate-patch]
+    if: needs.agent.outputs.patch_found == 'true' && needs.validate-patch.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: {}
+    env:
+      GITHUB_USERNAME: PranPali
+      DOGOOD_GITHUB_TOKEN: \${{ secrets.DOGOOD_GITHUB_TOKEN }}
+    steps:
+      - name: Check publishing credential
+        shell: bash
+        run: |
+          test -n "$DOGOOD_GITHUB_TOKEN" || { echo "::error::DOGOOD_GITHUB_TOKEN is required for publishing."; exit 1; }
+      - name: Fetch trusted publisher code
+        shell: bash
+        run: |
+          git init
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Remove malformed submodule gitlink from runner index
+        shell: bash
+        run: |
+          if git ls-files --stage | grep -qE '^160000 .*awesome-for-beginners$'; then
+            git update-index --force-remove -- awesome-for-beginners
+          fi
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Download validated issue and patch artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dogood-*
+          merge-multiple: true
+      - name: Create branch and pull request
+        run: python -m src.ci_pipeline publish --patch patch.json --candidate candidate.json
