@@ -69,6 +69,8 @@ def validate_candidate_document(candidate: dict) -> dict:
     if not isinstance(full_name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", full_name):
         raise ValueError("Invalid repository name in candidate.")
     owner, repo = full_name.split("/", 1)
+    if owner in (".", "..") or repo in (".", ".."):
+        raise ValueError("Invalid owner or repository path segment.")
     if candidate.get("owner") != owner or candidate.get("repo") != repo:
         raise ValueError("Candidate owner/repository fields do not match full_name.")
     number = candidate.get("issue_number")
@@ -290,7 +292,7 @@ Instructions:
     # Do not pass Actions runtime credentials or unrelated runner variables
     # into the model subprocess. The Anthropic key is the only credential it needs.
     api_key = os.environ["ANTHROPIC_API_KEY"]
-    clean_home = work_root / "home"
+    clean_home = Path("/tmp/dogood-agent-home")
     clean_home.mkdir(parents=True, exist_ok=True)
     safe_environment = {
         key: os.environ[key]
