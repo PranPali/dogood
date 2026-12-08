@@ -51,7 +51,7 @@ jobs:
           pytest -q tests/test_daily_issue_limit.py tests/test_ci_model_config.py tests/test_ci_agent_tool_policy.py tests/test_llm_provider_routing.py tests/test_ci_pipeline.py
 
   discover:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref_name == github.event.repository.default_branch
     outputs:
       candidate_found: \${{ steps.export.outputs.found }}
     concurrency:
