@@ -210,7 +210,7 @@ async def generate_patch(candidate_path: str, output: str) -> bool:
     if not os.getenv("ANTHROPIC_API_KEY"):
         raise RuntimeError("ANTHROPIC_API_KEY is required in the agent job.")
 
-    work_root = Path(os.getenv("RUNNER_TEMP", "/tmp")) / "dogood-agent"
+    work_root = Path("/tmp/dogood-agent")
     work_root.mkdir(parents=True, exist_ok=True)
     checkout = work_root / full_name.split("/", 1)[1]
     if checkout.exists():
@@ -403,7 +403,8 @@ def validate_patch(patch_path: str, candidate_path: str, workspace: str) -> bool
     python_files = [str(path.relative_to(root)) for path in root.rglob("*.py") if ".git" not in path.parts]
     if python_files:
         _run([sys.executable, "-m", "compileall", "-q", *python_files], cwd=root, timeout=180)
-    if (root / "pytest.ini").exists() or ((root / "pyproject.toml").exists() and "pytest" in (root / "pyproject.toml").read_text(errors="replace")):
+    if ( (root / "tests").is_dir() or (root / "pytest.ini").exists()
+         or ((root / "pyproject.toml").exists() and "pytest" in (root / "pyproject.toml").read_text(errors="replace")) ):
         try:
             import pytest  # noqa: F401
         except ImportError:
