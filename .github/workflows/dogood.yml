@@ -66,6 +66,7 @@ jobs:
       GITHUB_USERNAME: PranPali
       GITHUB_TOKEN: ${{ secrets.DOGOOD_GITHUB_TOKEN }}
       GH_TOKEN: ${{ secrets.DOGOOD_GITHUB_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       DOGOOD_CI: "true"
       DOGOOD_PRIMARY_MODEL: claude-opus-4-6
       DOGOOD_REVIEWER_MODEL: claude-opus-4-6
@@ -79,6 +80,7 @@ jobs:
         shell: bash
         run: |
           test -n "$GITHUB_TOKEN" || { echo "::error::Add DOGOOD_GITHUB_TOKEN in repository Actions secrets."; exit 1; }
+          test -n "$ANTHROPIC_API_KEY" || { echo "::error::Add ANTHROPIC_API_KEY in repository Actions secrets."; exit 1; }
 
       - name: Fetch dogood source without checkout post-cleanup
         shell: bash
