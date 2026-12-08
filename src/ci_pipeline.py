@@ -188,16 +188,41 @@ async def generate_patch(candidate_path: str, output: str) -> bool:
         base_branch = _run(["git", "symbolic-ref", "refs/remotes/origin/HEAD"], cwd=checkout).split("/")[-1]
     _run(["git", "checkout", "-b", f"dogood/issue-{candidate['issue_number']}"], cwd=checkout)
 
-    guidance = []
-    for relative in ("CONTRIBUTING.md", ".github/CONTRIBUTING.md", "README.md"):
+    from src.config import (
+        ANTI_AI_KEYWORDS, CLA_KEYWORDS, CLA_CONTEXTUAL_PATTERNS,
+        DCO_KEYWORDS, CLA_WORKFLOW_FILES, DCO_WORKFLOW_FILES,
+        CLA_ORGS, SIGNED_CLA_ORGS,
+    )
+    contributing_text = ""
+    for relative in (
+        "CONTRIBUTING.md", ".github/CONTRIBUTING.md",
+        ".github/contributing.md", "docs/CONTRIBUTING.md",
+    ):
         file_path = checkout / relative
         if file_path.is_file():
-            text = file_path.read_text(encoding="utf-8", errors="replace")
-            if relative.lower().startswith("readme"):
-                marker = re.search(r"(?im)^#{1,3}\s+contribut(?:ing|ions?).*$", text)
-                text = text[marker.start():marker.start()+5000] if marker else ""
-            if text:
-                guidance.append(f"### {relative}\n{text[:8000]}")
+            contributing_text = file_path.read_text(encoding="utf-8", errors="replace")[:15000].lower()
+            break
+    readme_path = checkout / "README.md"
+    readme_text = readme_path.read_text(encoding="utf-8", errors="replace")[:15000].lower() if readme_path.is_file() else ""
+    if any(keyword in contributing_text or keyword in readme_text for keyword in ANTI_AI_KEYWORDS):
+        raise RuntimeError("Repository policy explicitly rejects AI-generated contributions; skipping.")
+    signed_orgs = {name.lower() for name in SIGNED_CLA_ORGS}
+    if candidate["owner"].lower() in {name.lower() for name in CLA_ORGS} and candidate["owner"].lower() not in signed_orgs:
+        raise RuntimeError("Repository organization requires a CLA that is not recorded as signed; skipping.")
+    if any(keyword in contributing_text for keyword in CLA_KEYWORDS):
+        raise RuntimeError("Repository CONTRIBUTING policy requires a CLA; skipping.")
+    if any(re.search(pattern, contributing_text) for pattern in CLA_CONTEXTUAL_PATTERNS):
+        raise RuntimeError("Repository CONTRIBUTING policy appears to require a CLA; skipping.")
+    if any(keyword in contributing_text for keyword in DCO_KEYWORDS) or any((checkout / path).exists() for path in DCO_WORKFLOW_FILES):
+        raise RuntimeError("Repository requires DCO sign-off; this publisher does not create signed-off commits; skipping.")
+    if any((checkout / path).exists() for path in CLA_WORKFLOW_FILES):
+        raise RuntimeError("Repository has an active CLA workflow; skipping.")
+
+    guidance = []
+    if contributing_text:
+        guidance.append(f"### CONTRIBUTING.md\n{contributing_text[:8000]}")
+    if readme_text:
+        guidance.append(f"### README.md\n{readme_text[:8000]}")
 
     prompt = f"""Fix one reported bug in a public open-source repository.
 
@@ -424,8 +449,8 @@ def publish_patch(patch_path: str, candidate_path: str) -> str:
         "head": f"{username}:{branch_name}", "base": default_branch,
         "body": (
             f"Fixes #{patch['issue_number']}.\n\n"
-            "Automated bug fix prepared by dogood.\n\n"
-            "**Validation:** isolated validation job passed before publishing.\n\n"
+            "Automated AI-assisted bug fix prepared by dogood using Anthropic Claude.\n\n"
+            "**Validation:** the separate credential-free validation job passed before publishing.\n\n"
             f"Source issue: {patch.get('issue_url', candidate.get('issue_url', ''))}\n\n"
             "This pull request was created automatically. It has not been merged."
         ),
