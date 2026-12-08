@@ -22,7 +22,7 @@
 
 ## What is dogood?
 
-dogood is an autonomous AI agent system that discovers high-impact open-source projects on GitHub, analyzes their bugs using Claude, and submits pull requests to fix them — running 4 concurrent agents, 24 hours a day, 7 days a week.
+dogood is an autonomous AI agent system that discovers high-impact open-source projects on GitHub, analyzes their bugs using AI models, and submits pull requests to fix them — running 4 concurrent agents, 24 hours a day, 7 days a week.
 
 It has contributed to **Vue.js** (210k stars), **oh-my-zsh** (185k stars), **AutoGPT** (182k stars), **Hugging Face Transformers** (157k stars), **Langflow** (145k stars), **Dify** (130k stars), and dozens more. Every PR includes full AI disclosure. Every interaction is respectful.
 
@@ -72,12 +72,11 @@ for discovery, patch generation, validation, and publishing.
 | Job | Credential access | Responsibility |
 |---|---|---|
 | `discover` | `DOGOOD_GITHUB_TOKEN` | Refresh repository/issue rankings and reserve one issue |
-| `agent` | `ANTHROPIC_API_KEY` only | Clone the public upstream repo and create a bounded patch artifact |
+| `agent` | `GROQ_API_KEY` only | Use Groq tool-calling with bounded repository file tools to create a patch artifact |
 | `validate-patch` | No secrets; no GitHub permissions | Apply the patch, run available checks/tests, reject invalid or stale changes |
 | `publish` | `DOGOOD_GITHUB_TOKEN` only | Create a branch in the user's fork and open a PR after validation |
 
-The agent has no GitHub publishing token and its Claude tool list excludes shell,
-web, and subagent tools. The validation job may execute target-repository tests,
+The agent has no GitHub publishing token. Its Groq tool-calling loop exposes only bounded repository file operations; it has no shell, web, or subagent tools. The validation job may execute target-repository tests,
 but it receives no credentials. The publisher consumes only a size-limited,
 path-validated patch artifact; it does not clone or execute the target project.
 Pull requests are opened automatically after validation. **They are never
@@ -92,9 +91,11 @@ process.
   requests on public upstream repositories (a classic PAT with `repo` scope
   is the broad option; use a fine-grained token with equivalent access where
   GitHub permits it).
-- `ANTHROPIC_API_KEY`: an Anthropic API key. It is exposed only to the patch
-  generation job. Usage is billed by Anthropic according to the account and
-  selected model.
+- `GROQ_API_KEY`: a GroqCloud API key. It is exposed only to the patch
+  generation job. Groq model access and free-tier quotas are subject to the
+  current account and model rate limits. The default model is
+  `openai/gpt-oss-20b`; you can override it with the Actions variable
+  `DOGOOD_GROQ_MODEL` (or leave that variable unset).
 
 Do not put either secret in the repository, candidate artifact, or patch
 artifact. The workflow is scheduled for 03:17 UTC (08:47 India Standard Time).
@@ -114,11 +115,11 @@ or the publisher's upstream-base checks.
 
 ### Security and validation limits
 
-This is a credential-separated workflow with restricted Claude tools, not a
+This is a credential-separated workflow with restricted local file tools, not a
 kernel-level sandbox or a network-egress-isolated environment. The agent job
-still holds the Anthropic API key while it runs. It does not receive the
-GitHub publishing token, and shell/web tools are disabled, but this should not
-be represented as a mathematically complete isolation boundary.
+holds the Groq API key while it runs. It does not receive the GitHub publishing
+token, and it cannot invoke shell, web, or subagent tools, but this should not
+be represented as a complete isolation boundary.
 
 Validation always checks patch paths, file sizes, whitespace, and Python
 syntax. When a Python project declares pytest, the validation job attempts its
