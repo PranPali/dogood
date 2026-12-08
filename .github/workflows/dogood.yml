@@ -17,11 +17,13 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
-      - name: Check out dogood
-        uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-          submodules: false
+      - name: Fetch dogood source without checkout post-cleanup
+        shell: bash
+        run: |
+          git init
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -c protocol.version=2 fetch --depth=1 origin "${GITHUB_SHA}"
+          git checkout --detach FETCH_HEAD
 
       - name: Remove malformed submodule gitlink from runner index
         shell: bash
@@ -69,11 +71,13 @@ jobs:
         run: |
           test -n "$GITHUB_TOKEN" || { echo "::error::Add DOGOOD_GITHUB_TOKEN in repository Actions secrets."; exit 1; }
 
-      - name: Check out dogood
-        uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-          submodules: false
+      - name: Fetch dogood source without checkout post-cleanup
+        shell: bash
+        run: |
+          git init
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -c protocol.version=2 fetch --depth=1 origin "${GITHUB_SHA}"
+          git checkout --detach FETCH_HEAD
 
       - name: Remove malformed submodule gitlink from runner index
         shell: bash
