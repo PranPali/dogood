@@ -152,6 +152,9 @@ jobs:
       patch_found: ${{ steps.generate.outputs.found }}
     env:
       DOGOOD_CI: "true"
+      # src.config currently initializes legacy model-tier metadata at import time.
+      # This explicit Claude identifier satisfies that legacy check only; the patch agent uses Groq.
+      DOGOOD_PRIMARY_MODEL: claude-opus-4-6
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       DOGOOD_GROQ_MODEL: ${{ vars.DOGOOD_GROQ_MODEL || 'openai/gpt-oss-20b' }}
     steps:
