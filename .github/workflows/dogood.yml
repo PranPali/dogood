@@ -9,7 +9,7 @@ on:
       - master
       - codex/github-actions-adaptation
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "29 3 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
