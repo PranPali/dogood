@@ -151,3 +151,18 @@ def test_candidate_selection_rejects_non_actionable_labels():
     from src.config import SKIP_LABELS
 
     assert _has_non_actionable_labels(["bug", "wontfix"], SKIP_LABELS)
+
+
+def test_groq_tool_log_details_only_reports_safe_metadata():
+    from src.ci_pipeline import _groq_tool_log_details
+
+    assert _groq_tool_log_details("read_file", {"path": "src/app.py"}) == " path='src/app.py'"
+    assert _groq_tool_log_details("list_files", {"pattern": "src/**/*.py"}) == " pattern='src/**/*.py'"
+    details = _groq_tool_log_details(
+        "search_files", {"query": "needle", "pattern": "**/*.py"}
+    )
+    assert "needle" in details
+    assert "**/*.py" in details
+    assert "secret-content" not in _groq_tool_log_details(
+        "write_file", {"path": "src/app.py", "content": "secret-content"}
+    )
