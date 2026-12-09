@@ -375,6 +375,26 @@ def _execute_groq_tool(checkout: Path, name: str, arguments: dict) -> str:
     raise ValueError(f"Tool is not allowed: {name}")
 
 
+def _groq_tool_log_details(name: str, arguments: dict) -> str:
+    """Return a short, content-free description of a Groq tool call for CI logs."""
+    if not isinstance(arguments, dict):
+        return ""
+    if name in ("read_file", "write_file", "edit_file"):
+        value = arguments.get("path")
+        return f" path={value!r}" if isinstance(value, str) else ""
+    if name == "list_files":
+        value = arguments.get("pattern")
+        return f" pattern={value!r}" if isinstance(value, str) else ""
+    if name == "search_files":
+        query = arguments.get("query")
+        pattern = arguments.get("pattern")
+        details = f" query={query[:80]!r}" if isinstance(query, str) else ""
+        if isinstance(pattern, str):
+            details += f" pattern={pattern!r}"
+        return details
+    return ""
+
+
 async def generate_patch(candidate_path: str, output: str) -> bool:
     from openai import OpenAI
 
@@ -484,7 +504,18 @@ Instructions:
         )},
         {"role": "user", "content": prompt},
     ]
-    for _ in range(35):
+    print(f"Groq agent starting: model={model}, issue={full_name}#{candidate['issue_number']}")
+    turn_count = 0
+    tool_call_count = 0
+    successful_tool_calls = 0
+    tool_errors = 0
+    inspected_paths: set[str] = set()
+    edited_paths: set[str] = set()
+    no_tool_call_response = False
+
+    for turn in range(1, 36):
+        turn_count = turn
+        print(f"Groq request: turn={turn}")
         response = client.chat.completions.create(
             model=model, messages=messages, tools=GROQ_TOOLS,
             tool_choice="auto", temperature=0.2, max_completion_tokens=4096,
@@ -493,27 +524,58 @@ Instructions:
         tool_calls = message.tool_calls or []
         messages.append(message.model_dump(exclude_none=True))
         if not tool_calls:
+            no_tool_call_response = True
+            print(f"Groq response ended tool loop: turn={turn}, finish_reason={response.choices[0].finish_reason}")
             break
         for tool_call in tool_calls:
+            tool_call_count += 1
+            tool_name = tool_call.function.name
+            arguments = {}
             try:
                 arguments = json.loads(tool_call.function.arguments or "{}")
-                result = _execute_groq_tool(checkout, tool_call.function.name, arguments)
+                details = _groq_tool_log_details(tool_name, arguments)
+                print(f"Groq tool call: {tool_name}{details}")
+                result = _execute_groq_tool(checkout, tool_name, arguments)
+                successful_tool_calls += 1
+                if tool_name in ("read_file", "list_files", "search_files"):
+                    inspected_paths.add(str(arguments.get("path") or arguments.get("pattern") or tool_name))
+                elif tool_name in ("write_file", "edit_file"):
+                    edited_paths.add(str(arguments.get("path") or "unknown"))
+                print(f"Groq tool result: {tool_name} succeeded ({len(str(result))} chars returned)")
             except Exception as error:
+                tool_errors += 1
                 result = f"Tool error: {type(error).__name__}: {error}"
+                print(f"Groq tool error: {tool_name}: {type(error).__name__}: {str(error)[:300]}")
             messages.append({
                 "role": "tool",
                 "tool_call_id": tool_call.id,
-                "name": tool_call.function.name,
+                "name": tool_name,
                 "content": str(result)[:12000],
             })
     else:
         raise RuntimeError("Groq agent reached the 35-turn limit without completing.")
+
     final_message = response.choices[0].message
     output_text = final_message.content or ""
+    print(
+        "Groq agent summary: "
+        f"turns={turn_count}, tool_calls={tool_call_count}, "
+        f"successful_tools={successful_tool_calls}, tool_errors={tool_errors}, "
+        f"inspections={len(inspected_paths)}, edited_paths={len(edited_paths)}"
+    )
+    print(f"Groq final response (first 2000 chars): {output_text[:2000] or '[empty response]'}")
 
     status = _run(["git", "status", "--porcelain"], cwd=checkout)
     if not status:
-        print("Agent produced no file changes; no patch will be published.")
+        if no_tool_call_response and tool_call_count == 0:
+            reason = "model returned a text-only response without inspecting repository files"
+        elif tool_errors and not successful_tool_calls:
+            reason = "all requested repository tool calls failed"
+        elif successful_tool_calls:
+            reason = "agent inspected repository but made no file changes"
+        else:
+            reason = "agent made no file changes"
+        print(f"Agent produced no file changes; no patch will be published. Reason: {reason}.")
         return False
     changed = _run(["git", "diff", "--name-only"], cwd=checkout).splitlines()
     untracked = _run(["git", "ls-files", "--others", "--exclude-standard"], cwd=checkout).splitlines()
