@@ -395,6 +395,38 @@ def _groq_tool_log_details(name: str, arguments: dict) -> str:
     return ""
 
 
+def _compact_groq_messages(messages: list[dict], max_history_chars: int = 10000) -> list[dict]:
+    """Collapse completed tool history into a bounded, protocol-safe summary."""
+    if len(messages) <= 3:
+        return messages
+    system_message, user_message = messages[0], messages[1]
+    history = []
+    for item in messages[2:]:
+        if item.get("role") == "assistant":
+            calls = item.get("tool_calls") or []
+            if calls:
+                names = [call.get("function", {}).get("name", "tool") for call in calls]
+                history.append("Assistant called: " + ", ".join(names))
+            elif item.get("content"):
+                history.append("Assistant: " + str(item["content"]))
+        elif item.get("role") == "tool":
+            history.append(f"{item.get('name', 'tool')} result: {str(item.get('content', ''))[:1200]}")
+    summary = "\n".join(history)[-max_history_chars:]
+    return [
+        system_message,
+        user_message,
+        {"role": "assistant", "content": "Progress summary from earlier repository inspection (tool history compacted):\n" + summary},
+    ]
+
+
+def _bound_groq_tool_result(result: str, limit: int = 5000) -> str:
+    """Bound tool output so repository listings and files cannot flood model context."""
+    value = str(result)
+    if len(value) <= limit:
+        return value
+    return value[:limit] + f"\n...[truncated {len(value) - limit} characters]"
+
+
 async def generate_patch(candidate_path: str, output: str) -> bool:
     from openai import OpenAI
 
@@ -516,10 +548,25 @@ Instructions:
     for turn in range(1, 36):
         turn_count = turn
         print(f"Groq request: turn={turn}")
-        response = client.chat.completions.create(
-            model=model, messages=messages, tools=GROQ_TOOLS,
-            tool_choice="auto", temperature=0.2, max_completion_tokens=4096,
-        )
+        if len(json.dumps(messages, ensure_ascii=False)) > 18000:
+            messages = _compact_groq_messages(messages)
+            print(f"Groq context compacted before turn={turn}")
+
+        try:
+            response = client.chat.completions.create(
+                model=model, messages=messages, tools=GROQ_TOOLS,
+                tool_choice="auto", temperature=0.2, max_completion_tokens=2048,
+            )
+        except Exception as error:
+            status_code = getattr(error, "status_code", None)
+            if status_code != 413:
+                raise
+            messages = _compact_groq_messages(messages, max_history_chars=5000)
+            print(f"Groq request exceeded token budget at turn={turn}; retrying once with compact context.")
+            response = client.chat.completions.create(
+                model=model, messages=messages, tools=GROQ_TOOLS,
+                tool_choice="auto", temperature=0.2, max_completion_tokens=1024,
+            )
         message = response.choices[0].message
         tool_calls = message.tool_calls or []
         messages.append(message.model_dump(exclude_none=True))
@@ -550,7 +597,7 @@ Instructions:
                 "role": "tool",
                 "tool_call_id": tool_call.id,
                 "name": tool_name,
-                "content": str(result)[:12000],
+                "content": _bound_groq_tool_result(result),
             })
     else:
         raise RuntimeError("Groq agent reached the 35-turn limit without completing.")
