@@ -410,7 +410,7 @@ def _compact_groq_messages(messages: list[dict], max_history_chars: int = 10000)
             elif item.get("content"):
                 history.append("Assistant: " + str(item["content"]))
         elif item.get("role") == "tool":
-            history.append(f"{item.get('name', 'tool')} result: {str(item.get('content', ''))[:1200]}")
+            history.append(f"{item.get('name', 'tool')} result: {str(item.get('content', ''))[:300]}")
     summary = "\n".join(history)[-max_history_chars:]
     return [
         system_message,
