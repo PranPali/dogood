@@ -166,3 +166,40 @@ def test_groq_tool_log_details_only_reports_safe_metadata():
     assert "secret-content" not in _groq_tool_log_details(
         "write_file", {"path": "src/app.py", "content": "secret-content"}
     )
+
+
+def test_groq_tool_results_are_bounded():
+    from src.ci_pipeline import _bound_groq_tool_result
+
+    result = _bound_groq_tool_result("x" * 20, limit=10)
+    assert result.startswith("x" * 10)
+    assert "truncated 10 characters" in result
+    assert len(result) < 60
+
+
+def test_groq_message_compaction_preserves_prompt_and_bounds_history():
+    from src.ci_pipeline import _compact_groq_messages
+
+    system = {"role": "system", "content": "system"}
+    user = {"role": "user", "content": "original issue"}
+    messages = [
+        system,
+        user,
+        {"role": "assistant", "tool_calls": [
+            {"function": {"name": "list_files"}}
+        ]},
+        {"role": "tool", "name": "list_files", "content": "x" * 5000},
+        {"role": "assistant", "tool_calls": [
+            {"function": {"name": "read_file"}}
+        ]},
+        {"role": "tool", "name": "read_file", "content": "y" * 5000},
+    ]
+
+    compacted = _compact_groq_messages(messages, max_history_chars=1000)
+
+    assert compacted[0] is system
+    assert compacted[1] is user
+    assert len(compacted) == 3
+    assert len(compacted[2]["content"]) < 1200
+    assert "list_files" in compacted[2]["content"]
+    assert "read_file" in compacted[2]["content"]
