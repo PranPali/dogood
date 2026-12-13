@@ -231,11 +231,11 @@ GROQ_TOOLS = [
     }},
     {"type": "function", "function": {
         "name": "search_files",
-        "description": "Search text in repository files. Returns matching lines and short context.",
+        "description": "Search text in repository files. Always provide query. If unsure, use a short literal term. Returns matching lines and short context.",
         "parameters": {"type": "object", "properties": {
             "query": {"type": "string", "description": "Literal text to search for"},
             "pattern": {"type": "string", "description": "Glob pattern; defaults to source-like files"}
-        }, "required": ["query"]},
+        }},
     }},
     {"type": "function", "function": {
         "name": "write_file",
@@ -299,7 +299,7 @@ def _agent_list_files(checkout: Path, pattern: str) -> str:
         except ValueError:
             continue
         matches.append(relative)
-        if len(matches) >= 150:
+        if len(matches) >= 60:
             break
     return "\n".join(sorted(matches)) or "No matching files found."
 
@@ -347,7 +347,10 @@ def _execute_groq_tool(checkout: Path, name: str, arguments: dict) -> str:
     if name == "list_files":
         return _agent_list_files(checkout, arguments.get("pattern"))
     if name == "search_files":
-        return _agent_search_files(checkout, arguments.get("query"), arguments.get("pattern", "**/*"))
+        query = arguments.get("query")
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("Missing required query. Retry search_files with a short literal query.")
+        return _agent_search_files(checkout, query, arguments.get("pattern", "**/*"))
     if name == "write_file":
         path = _agent_file_path(checkout, arguments.get("path"))
         content = arguments.get("content")
@@ -419,7 +422,7 @@ def _compact_groq_messages(messages: list[dict], max_history_chars: int = 10000)
     ]
 
 
-def _bound_groq_tool_result(result: str, limit: int = 4000) -> str:
+def _bound_groq_tool_result(result: str, limit: int = 2500) -> str:
     """Bound tool output so repository listings and files cannot flood model context."""
     value = str(result)
     if len(value) <= limit:
