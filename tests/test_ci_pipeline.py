@@ -203,3 +203,17 @@ def test_groq_message_compaction_preserves_prompt_and_bounds_history():
     assert len(compacted[2]["content"]) < 1200
     assert "list_files" in compacted[2]["content"]
     assert "read_file" in compacted[2]["content"]
+
+
+
+def test_groq_search_tool_schema_accepts_missing_query_for_safe_recovery():
+    from src.ci_pipeline import GROQ_TOOLS, _execute_groq_tool
+
+    search_tool = next(
+        item["function"] for item in GROQ_TOOLS
+        if item["function"]["name"] == "search_files"
+    )
+    assert "required" not in search_tool["parameters"]
+
+    with pytest.raises(ValueError, match="Missing required query"):
+        _execute_groq_tool(Path("."), "search_files", {})
