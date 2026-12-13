@@ -216,4 +216,4 @@ def test_groq_search_tool_schema_accepts_missing_query_for_safe_recovery():
     assert "required" not in search_tool["parameters"]
 
     with pytest.raises(ValueError, match="Missing required query"):
-        _execute_groq_tool(Path("."), "search_files", {})
+        _execute_groq_tool(tmp_path, "search_files", {})
