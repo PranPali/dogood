@@ -206,7 +206,7 @@ def test_groq_message_compaction_preserves_prompt_and_bounds_history():
 
 
 
-def test_groq_search_tool_schema_accepts_missing_query_for_safe_recovery():
+def test_groq_search_tool_schema_accepts_missing_query_for_safe_recovery(tmp_path):
     from src.ci_pipeline import GROQ_TOOLS, _execute_groq_tool
 
     search_tool = next(
