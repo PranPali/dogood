@@ -251,3 +251,64 @@ def test_issue_scope_recognizes_otel_abbreviation():
         title, body, ["src/telemetry/exporter.py"]
     )
 
+def test_candidate_selection_skips_scope_mismatch_before_daily_claim(tmp_path, monkeypatch):
+    import json
+    import src.db as db
+    import src.ci_pipeline as pipeline
+
+    candidates = [
+        {
+            "full_name": "example/wrong-repo", "number": 10,
+            "title": "VS Code extension OTel export fails",
+            "body": "The VS Code extension should export OTel events but does not work.",
+            "language": "Python", "labels": "[]", "is_assigned": 0,
+        },
+        {
+            "full_name": "example/valid-repo", "number": 11,
+            "title": "Fix parser crash",
+            "body": "The parser crashes on a valid input with a documented edge case.",
+            "language": "Python", "labels": "[]", "is_assigned": 0,
+        },
+    ]
+    claims = []
+    monkeypatch.setattr(db, "get_connection", lambda: object())
+    monkeypatch.setattr(db, "get_top_issues", lambda conn, limit: candidates)
+    monkeypatch.setattr(
+        db, "claim_daily_issue_attempt",
+        lambda conn, full_name, number, agent: claims.append((full_name, number)) or True,
+    )
+    monkeypatch.setattr(
+        pipeline, "_run",
+        lambda command, **kwargs: (
+            "mods/agents-md/hooks/telemetry/index.ts"
+            if command[:3] == ["git", "ls-tree", "-r"] else ""
+        ),
+    )
+
+    output = tmp_path / "candidate.json"
+    assert pipeline.export_candidate(str(output)) is True
+    candidate = json.loads(output.read_text(encoding="utf-8"))
+
+    assert candidate["full_name"] == "example/valid-repo"
+    assert candidate["issue_number"] == 11
+    assert claims == [("example/valid-repo", 11)]
+
+
+def test_scope_preflight_accepts_issue_when_named_integration_exists(monkeypatch):
+    import src.ci_pipeline as pipeline
+
+    commands = []
+    def fake_run(command, **kwargs):
+        commands.append(command)
+        if command[:3] == ["git", "ls-tree", "-r"]:
+            return "extensions/vscode/src/telemetry/exporter.ts"
+        return ""
+
+    monkeypatch.setattr(pipeline, "_run", fake_run)
+    assert pipeline._repository_supports_issue_scope(
+        "example/project",
+        "VS Code extension OTel export fails",
+        "The extension should export OTel events.",
+    )
+    assert any(command[:2] == ["git", "clone"] for command in commands)
+
