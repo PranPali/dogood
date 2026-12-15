@@ -155,7 +155,7 @@ def _repository_matches_issue_scope(title: str, body: str, tracked_paths: list[s
     ):
         return False
 
-    mentions_otel = any(token in text for token in ("opentelemetry", "otlp"))
+    mentions_otel = any(token in text for token in ("otel", "opentelemetry", "otlp"))
     if mentions_otel and not any(
         any(token in path for token in ("telemetry", "otel", "otlp"))
         for path in paths
