@@ -240,3 +240,14 @@ def test_issue_scope_does_not_reject_general_issues():
     from src.ci_pipeline import _repository_matches_issue_scope
 
     assert _repository_matches_issue_scope("Fix typo", "Documentation typo", ["README.md"])
+
+def test_issue_scope_recognizes_otel_abbreviation():
+    from src.ci_pipeline import _repository_matches_issue_scope
+
+    title = "OTel metrics are not exported"
+    body = "Server-managed settings should export metrics."
+    assert not _repository_matches_issue_scope(title, body, ["mods/agents-md/hooks/index.ts"])
+    assert _repository_matches_issue_scope(
+        title, body, ["src/telemetry/exporter.py"]
+    )
+
