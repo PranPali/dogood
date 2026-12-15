@@ -141,6 +141,28 @@ def _load_json(path: str) -> dict:
         return json.load(handle)
 
 
+def _repository_matches_issue_scope(title: str, body: str, tracked_paths: list[str]) -> bool:
+    """Reject issues whose explicitly named integration has no footprint in the checkout."""
+    text = (title + "\n" + body).casefold()
+    paths = [path.casefold() for path in tracked_paths]
+
+    mentions_vscode_extension = (
+        ("vscode" in text or "vs code" in text) and "extension" in text
+    )
+    if mentions_vscode_extension and not any(
+        any(token in path for token in ("vscode", "vs-code", "vs_code", "extension"))
+        for path in paths
+    ):
+        return False
+
+    mentions_otel = any(token in text for token in ("opentelemetry", "otlp"))
+    if mentions_otel and not any(
+        any(token in path for token in ("telemetry", "otel", "otlp"))
+        for path in paths
+    ):
+        return False
+    return True
+
 def _has_non_actionable_labels(labels: list[str], skip_labels: set[str]) -> bool:
     """Return whether an issue has a label that makes it unsuitable to fix.
 
@@ -447,6 +469,13 @@ async def generate_patch(candidate_path: str, output: str) -> bool:
         import shutil
         shutil.rmtree(checkout)
     _run(["git", "clone", "--depth=1", f"https://github.com/{full_name}.git", str(checkout)], timeout=300)
+    tracked_paths = _run(["git", "ls-files"], cwd=checkout).splitlines()
+    if not _repository_matches_issue_scope(candidate["title"], candidate["body"], tracked_paths):
+        print(
+            f"Skipping {full_name}#{candidate['issue_number']}: "
+            "issue describes an integration/component not present in the repository checkout."
+        )
+        return False
     base_sha = _run(["git", "rev-parse", "HEAD"], cwd=checkout)
     base_branch = _run(["git", "branch", "--show-current"], cwd=checkout)
     if not base_branch:
