@@ -217,3 +217,26 @@ def test_groq_search_tool_schema_accepts_missing_query_for_safe_recovery(tmp_pat
 
     with pytest.raises(ValueError, match="Missing required query"):
         _execute_groq_tool(tmp_path, "search_files", {})
+
+
+def test_issue_scope_rejects_vscode_extension_without_repository_footprint():
+    from src.ci_pipeline import _repository_matches_issue_scope
+
+    title = "VS Code extension telemetry is not exported"
+    body = "The extension should export OpenTelemetry events."
+    assert not _repository_matches_issue_scope(title, body, ["mods/agents-md/hooks/telemetry/index.ts"])
+
+
+def test_issue_scope_accepts_vscode_extension_with_repository_footprint():
+    from src.ci_pipeline import _repository_matches_issue_scope
+
+    title = "VS Code extension telemetry is not exported"
+    body = "The extension should export OpenTelemetry events."
+    paths = ["extensions/vscode/src/telemetry/exporter.ts"]
+    assert _repository_matches_issue_scope(title, body, paths)
+
+
+def test_issue_scope_does_not_reject_general_issues():
+    from src.ci_pipeline import _repository_matches_issue_scope
+
+    assert _repository_matches_issue_scope("Fix typo", "Documentation typo", ["README.md"])
