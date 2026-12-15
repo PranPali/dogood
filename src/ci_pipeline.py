@@ -163,6 +163,39 @@ def _repository_matches_issue_scope(title: str, body: str, tracked_paths: list[s
         return False
     return True
 
+def _issue_needs_repository_scope_check(title: str, body: str) -> bool:
+    """Identify issues whose named integration must exist in the target repository."""
+    text = (title + "\n" + body).casefold()
+    mentions_vscode_extension = (
+        ("vscode" in text or "vs code" in text) and "extension" in text
+    )
+    mentions_otel = any(token in text for token in ("otel", "opentelemetry", "otlp"))
+    return mentions_vscode_extension or mentions_otel
+
+
+def _repository_supports_issue_scope(full_name: str, title: str, body: str) -> bool:
+    """Check repository paths before reserving the daily attempt.
+
+    Only issues that explicitly name a known integration need a repository
+    tree check. A blobless shallow clone fetches Git trees without file contents.
+    """
+    if not _issue_needs_repository_scope_check(title, body):
+        return True
+
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="dogood-scope-") as temporary:
+        checkout = Path(temporary) / "repository"
+        _run([
+            "git", "clone", "--depth=1", "--filter=blob:none", "--no-checkout",
+            f"https://github.com/{full_name}.git", str(checkout),
+        ], timeout=180)
+        tracked_paths = _run(
+            ["git", "ls-tree", "-r", "--name-only", "HEAD"], cwd=checkout, timeout=60
+        ).splitlines()
+    return _repository_matches_issue_scope(title, body, tracked_paths)
+
+
 def _has_non_actionable_labels(labels: list[str], skip_labels: set[str]) -> bool:
     """Return whether an issue has a label that makes it unsuitable to fix.
 
@@ -207,6 +240,20 @@ def export_candidate(output: str) -> bool:
             for phrase in ("how do i ", "how to ", "feature request", "is it possible")
         ):
             continue
+        try:
+            if not _repository_supports_issue_scope(full_name, title, body):
+                print(
+                    f"Skipping {full_name}#{issue.get('number')}: "
+                    "issue integration is not present in the repository tree."
+                )
+                continue
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            print(
+                f"Skipping scope preflight for {full_name}#{issue.get('number')}: "
+                f"repository tree could not be checked ({type(exc).__name__})."
+            )
+            continue
+
         selected = issue
         break
 
