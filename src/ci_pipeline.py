@@ -214,6 +214,7 @@ def export_candidate(output: str) -> bool:
     conn = get_connection()
     candidates = get_top_issues(conn, limit=100)
     selected = None
+    scope_cache: dict[str, bool] = {}
     for row in candidates:
         issue = dict(row)
         full_name = issue.get("full_name", "")
@@ -241,7 +242,11 @@ def export_candidate(output: str) -> bool:
         ):
             continue
         try:
-            if not _repository_supports_issue_scope(full_name, title, body):
+            if full_name not in scope_cache:
+                scope_cache[full_name] = _repository_supports_issue_scope(
+                    full_name, title, body
+                )
+            if not scope_cache[full_name]:
                 print(
                     f"Skipping {full_name}#{issue.get('number')}: "
                     "issue integration is not present in the repository tree."
@@ -252,6 +257,7 @@ def export_candidate(output: str) -> bool:
                 f"Skipping scope preflight for {full_name}#{issue.get('number')}: "
                 f"repository tree could not be checked ({type(exc).__name__})."
             )
+            scope_cache[full_name] = False
             continue
 
         selected = issue
