@@ -242,16 +242,17 @@ def export_candidate(output: str) -> bool:
         ):
             continue
         try:
-            if full_name not in scope_cache:
-                scope_cache[full_name] = _repository_supports_issue_scope(
-                    full_name, title, body
-                )
-            if not scope_cache[full_name]:
-                print(
-                    f"Skipping {full_name}#{issue.get('number')}: "
-                    "issue integration is not present in the repository tree."
-                )
-                continue
+            if _issue_needs_repository_scope_check(title, body):
+                if full_name not in scope_cache:
+                    scope_cache[full_name] = _repository_supports_issue_scope(
+                        full_name, title, body
+                    )
+                if not scope_cache[full_name]:
+                    print(
+                        f"Skipping {full_name}#{issue.get('number')}: "
+                        "issue integration is not present in the repository tree."
+                    )
+                    continue
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
             print(
                 f"Skipping scope preflight for {full_name}#{issue.get('number')}: "
