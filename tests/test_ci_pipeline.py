@@ -312,3 +312,38 @@ def test_scope_preflight_accepts_issue_when_named_integration_exists(monkeypatch
     )
     assert any(command[:2] == ["git", "clone"] for command in commands)
 
+
+
+def test_repository_upsert_handles_github_id_conflict_after_repository_rename():
+    import sqlite3
+    from src.db import _ensure_schema, upsert_repository
+    from src.migration import run_migrations
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    _ensure_schema(conn)
+    run_migrations(conn)
+
+    original_id = upsert_repository(conn, {
+        "github_id": 987654321,
+        "owner": "old-owner",
+        "name": "old-name",
+        "full_name": "old-owner/old-name",
+    })
+    renamed_id = upsert_repository(conn, {
+        "github_id": 987654321,
+        "owner": "new-owner",
+        "name": "new-name",
+        "full_name": "new-owner/new-name",
+        "stars": 25,
+    })
+
+    rows = conn.execute(
+        "SELECT id, github_id, full_name, stars FROM repositories"
+    ).fetchall()
+    assert len(rows) == 1
+    assert renamed_id == original_id
+    assert rows[0]["full_name"] == "new-owner/new-name"
+    assert rows[0]["github_id"] == 987654321
+    assert rows[0]["stars"] == 25
+    conn.close()
