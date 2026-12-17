@@ -152,7 +152,28 @@ def upsert_repository(conn: sqlite3.Connection, repo: dict) -> int:
             language, license, has_contributing, has_coc,
             has_issue_templates, pushed_at, last_scanned
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(github_id) DO UPDATE SET
+            owner = excluded.owner,
+            name = excluded.name,
+            full_name = excluded.full_name,
+            github_id = COALESCE(excluded.github_id, repositories.github_id),
+            stars = COALESCE(excluded.stars, repositories.stars),
+            forks = COALESCE(excluded.forks, repositories.forks),
+            open_issues = COALESCE(excluded.open_issues, repositories.open_issues),
+            contributor_count = COALESCE(excluded.contributor_count, repositories.contributor_count),
+            description = COALESCE(excluded.description, repositories.description),
+            topics = CASE WHEN excluded.topics != '[]' THEN excluded.topics ELSE repositories.topics END,
+            language = COALESCE(excluded.language, repositories.language),
+            license = COALESCE(excluded.license, repositories.license),
+            has_contributing = MAX(excluded.has_contributing, repositories.has_contributing),
+            has_coc = MAX(excluded.has_coc, repositories.has_coc),
+            has_issue_templates = MAX(excluded.has_issue_templates, repositories.has_issue_templates),
+            pushed_at = COALESCE(excluded.pushed_at, repositories.pushed_at),
+            last_scanned = excluded.last_scanned
         ON CONFLICT(full_name) DO UPDATE SET
+            owner = excluded.owner,
+            name = excluded.name,
+            full_name = excluded.full_name,
             github_id = COALESCE(excluded.github_id, repositories.github_id),
             stars = COALESCE(excluded.stars, repositories.stars),
             forks = COALESCE(excluded.forks, repositories.forks),
