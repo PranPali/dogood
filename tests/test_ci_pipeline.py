@@ -347,3 +347,18 @@ def test_repository_upsert_handles_github_id_conflict_after_repository_rename():
     assert rows[0]["github_id"] == 987654321
     assert rows[0]["stars"] == 25
     conn.close()
+
+
+@pytest.mark.parametrize(
+    ("headers", "attempt", "expected"),
+    [
+        ({"x-ratelimit-reset-tokens": "6.4s"}, 0, 6.4),
+        ({"X-RateLimit-Reset-Tokens": "1m2s"}, 0, 60.0),
+        ({"retry-after": "2.5"}, 0, 2.5),
+        ({}, 1, 30.0),
+    ],
+)
+def test_groq_rate_limit_delay_respects_reset_headers(headers, attempt, expected):
+    from src.ci_pipeline import _groq_rate_limit_delay
+
+    assert _groq_rate_limit_delay(headers, attempt) == expected
