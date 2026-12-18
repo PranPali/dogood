@@ -474,6 +474,32 @@ def _groq_tool_log_details(name: str, arguments: dict) -> str:
     return ""
 
 
+def _groq_rate_limit_delay(headers: object, attempt: int) -> float:
+    """Honor Groq's token-window reset headers before retrying a 429."""
+    normalized = {}
+    if hasattr(headers, "items"):
+        normalized = {str(key).lower(): str(value).strip() for key, value in headers.items()}
+
+    retry_after = normalized.get("retry-after", "")
+    try:
+        if retry_after:
+            return min(max(float(retry_after), 1.0), 60.0)
+    except ValueError:
+        pass
+
+    reset = normalized.get("x-ratelimit-reset-tokens", "")
+    if reset:
+        parts = re.findall(r"(\\d+(?:\\.\\d+)?)(ms|s|m)", reset.lower())
+        if parts and "".join(number + unit for number, unit in parts) == reset.lower().replace(" ", ""):
+            seconds = sum(
+                float(number) * {"ms": 0.001, "s": 1.0, "m": 60.0}[unit]
+                for number, unit in parts
+            )
+            return min(max(seconds, 1.0), 60.0)
+
+    return min(15.0 * (max(attempt, 0) + 1), 60.0)
+
+
 def _compact_groq_messages(messages: list[dict], max_history_chars: int = 10000) -> list[dict]:
     """Collapse completed tool history into a bounded, protocol-safe summary."""
     if len(messages) <= 3:
@@ -660,11 +686,7 @@ Instructions:
                 if status_code == 429 and request_attempt < 3:
                     response_object = getattr(error, "response", None)
                     headers = getattr(response_object, "headers", {}) or {}
-                    retry_after = headers.get("retry-after") or headers.get("Retry-After")
-                    try:
-                        delay = min(max(float(retry_after), 1.0), 20.0) if retry_after else 3.0 * (request_attempt + 1)
-                    except (TypeError, ValueError):
-                        delay = 3.0 * (request_attempt + 1)
+                    delay = _groq_rate_limit_delay(headers, request_attempt)
                     print(f"Groq rate limited at turn={turn}; retry {request_attempt + 1}/3 after {delay:.1f}s.")
                     time.sleep(delay)
                     messages = _compact_groq_messages(messages, max_history_chars=2000)
