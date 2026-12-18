@@ -489,7 +489,7 @@ def _groq_rate_limit_delay(headers: object, attempt: int) -> float:
 
     reset = normalized.get("x-ratelimit-reset-tokens", "")
     if reset:
-        parts = re.findall(r"(\\d+(?:\\.\\d+)?)(ms|s|m)", reset.lower())
+        parts = re.findall(r"(\d+(?:\.\d+)?)(ms|s|m)", reset.lower())
         if parts and "".join(number + unit for number, unit in parts) == reset.lower().replace(" ", ""):
             seconds = sum(
                 float(number) * {"ms": 0.001, "s": 1.0, "m": 60.0}[unit]
