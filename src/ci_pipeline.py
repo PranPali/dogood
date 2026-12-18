@@ -681,7 +681,6 @@ Instructions:
             print(f"Groq response ended tool loop: turn={turn}, finish_reason={response.choices[0].finish_reason}")
             break
 
-        repeated_calls_this_turn = 0
         for tool_call in tool_calls:
             tool_call_count += 1
             tool_name = tool_call.function.name
@@ -693,12 +692,11 @@ Instructions:
                 details = _groq_tool_log_details(tool_name, arguments)
                 print(f"Groq tool call: {tool_name}{details}")
                 if tool_signature_counts[signature] > 1 and tool_name in ("read_file", "list_files", "search_files"):
-                    repeated_calls_this_turn += 1
                     repeated_inspection_calls += 1
                     tool_errors += 1
                     result = (
                         "Repeated inspection blocked: you have already called this exact read/list/search "
-                        "tool more than twice. Do not repeat it. Use the information already returned, "
+                        "tool already. Do not repeat it. Use the information already returned, "
                         "inspect a different relevant file, or provide your final decision."
                     )
                     print(f"Groq repeated tool call blocked: {tool_name}{details}")
