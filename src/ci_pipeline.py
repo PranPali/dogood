@@ -629,30 +629,50 @@ Instructions:
     tool_errors = 0
     inspected_paths: set[str] = set()
     edited_paths: set[str] = set()
+    tool_signature_counts: dict[str, int] = {}
     no_tool_call_response = False
+    stopped_repetitive_loop = False
 
     for turn in range(1, 36):
         turn_count = turn
         print(f"Groq request: turn={turn}")
-        if len(json.dumps(messages, ensure_ascii=False)) > 14000:
-            messages = _compact_groq_messages(messages)
-            print(f"Groq context compacted before turn={turn}")
+        message_size = len(json.dumps(messages, ensure_ascii=False))
+        base_size = len(json.dumps(messages[:2], ensure_ascii=False))
+        if message_size > max(22000, base_size + 6000):
+            messages = _compact_groq_messages(messages, max_history_chars=4000)
+            print(f"Groq history compacted before turn={turn}")
 
-        try:
-            response = client.chat.completions.create(
-                model=model, messages=messages, tools=GROQ_TOOLS,
-                tool_choice="auto", temperature=0.2, max_completion_tokens=1024,
-            )
-        except Exception as error:
-            status_code = getattr(error, "status_code", None)
-            if status_code != 413:
+        response = None
+        for request_attempt in range(4):
+            try:
+                response = client.chat.completions.create(
+                    model=model, messages=messages, tools=GROQ_TOOLS,
+                    tool_choice="auto", temperature=0.2,
+                    max_completion_tokens=512 if request_attempt else 768,
+                )
+                break
+            except Exception as error:
+                status_code = getattr(error, "status_code", None)
+                if status_code == 413 and request_attempt == 0:
+                    messages = _compact_groq_messages(messages, max_history_chars=2000)
+                    print(f"Groq request exceeded token budget at turn={turn}; retrying with compact history.")
+                    continue
+                if status_code == 429 and request_attempt < 3:
+                    response_object = getattr(error, "response", None)
+                    headers = getattr(response_object, "headers", {}) or {}
+                    retry_after = headers.get("retry-after") or headers.get("Retry-After")
+                    try:
+                        delay = min(max(float(retry_after), 1.0), 20.0) if retry_after else 3.0 * (request_attempt + 1)
+                    except (TypeError, ValueError):
+                        delay = 3.0 * (request_attempt + 1)
+                    print(f"Groq rate limited at turn={turn}; retry {request_attempt + 1}/3 after {delay:.1f}s.")
+                    time.sleep(delay)
+                    messages = _compact_groq_messages(messages, max_history_chars=2000)
+                    continue
                 raise
-            messages = _compact_groq_messages(messages, max_history_chars=3000)
-            print(f"Groq request exceeded token budget at turn={turn}; retrying once with compact context.")
-            response = client.chat.completions.create(
-                model=model, messages=messages, tools=GROQ_TOOLS,
-                tool_choice="auto", temperature=0.2, max_completion_tokens=512,
-            )
+        if response is None:
+            raise RuntimeError(f"Groq request did not return a response at turn={turn}.")
+
         message = response.choices[0].message
         tool_calls = message.tool_calls or []
         messages.append(message.model_dump(exclude_none=True))
@@ -660,21 +680,35 @@ Instructions:
             no_tool_call_response = True
             print(f"Groq response ended tool loop: turn={turn}, finish_reason={response.choices[0].finish_reason}")
             break
+
+        repeated_calls_this_turn = 0
         for tool_call in tool_calls:
             tool_call_count += 1
             tool_name = tool_call.function.name
             arguments = {}
             try:
                 arguments = json.loads(tool_call.function.arguments or "{}")
+                signature = tool_name + ":" + json.dumps(arguments, sort_keys=True, ensure_ascii=False)
+                tool_signature_counts[signature] = tool_signature_counts.get(signature, 0) + 1
                 details = _groq_tool_log_details(tool_name, arguments)
                 print(f"Groq tool call: {tool_name}{details}")
-                result = _execute_groq_tool(checkout, tool_name, arguments)
-                successful_tool_calls += 1
-                if tool_name in ("read_file", "list_files", "search_files"):
-                    inspected_paths.add(str(arguments.get("path") or arguments.get("pattern") or tool_name))
-                elif tool_name in ("write_file", "edit_file"):
-                    edited_paths.add(str(arguments.get("path") or "unknown"))
-                print(f"Groq tool result: {tool_name} succeeded ({len(str(result))} chars returned)")
+                if tool_signature_counts[signature] > 2 and tool_name in ("read_file", "list_files", "search_files"):
+                    repeated_calls_this_turn += 1
+                    tool_errors += 1
+                    result = (
+                        "Repeated inspection blocked: you have already called this exact read/list/search "
+                        "tool more than twice. Do not repeat it. Use the information already returned, "
+                        "inspect a different relevant file, or provide your final decision."
+                    )
+                    print(f"Groq repeated tool call blocked: {tool_name}{details}")
+                else:
+                    result = _execute_groq_tool(checkout, tool_name, arguments)
+                    successful_tool_calls += 1
+                    if tool_name in ("read_file", "list_files", "search_files"):
+                        inspected_paths.add(str(arguments.get("path") or arguments.get("pattern") or tool_name))
+                    elif tool_name in ("write_file", "edit_file"):
+                        edited_paths.add(str(arguments.get("path") or "unknown"))
+                    print(f"Groq tool result: {tool_name} succeeded ({len(str(result))} chars returned)")
             except Exception as error:
                 tool_errors += 1
                 result = f"Tool error: {type(error).__name__}: {error}"
@@ -685,6 +719,10 @@ Instructions:
                 "name": tool_name,
                 "content": _bound_groq_tool_result(result),
             })
+        if repeated_calls_this_turn >= 2:
+            print("Groq agent stopped after repeated identical inspection calls.")
+            stopped_repetitive_loop = True
+            break
     else:
         raise RuntimeError("Groq agent reached the 35-turn limit without completing.")
 
