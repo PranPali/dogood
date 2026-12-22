@@ -293,9 +293,11 @@ def export_candidate(output: str) -> bool:
 GROQ_TOOLS = [
     {"type": "function", "function": {
         "name": "read_file",
-        "description": "Read a text file from the repository checkout. Use this to inspect source, tests, and project documentation.",
+        "description": "Read a focused line range from a repository file. For large files, start with a small range and request more lines as needed; do not repeatedly read the whole file.",
         "parameters": {"type": "object", "properties": {
-            "path": {"type": "string", "description": "Repository-relative file path"}
+            "path": {"type": "string", "description": "Repository-relative file path"},
+            "start_line": {"type": "integer", "minimum": 1, "description": "First line to read; defaults to line 1"},
+            "end_line": {"type": "integer", "minimum": 1, "description": "Last line to read; defaults to at most 80 lines after start_line"}
         }, "required": ["path"]},
     }},
     {"type": "function", "function": {
@@ -417,9 +419,30 @@ def _execute_groq_tool(checkout: Path, name: str, arguments: dict) -> str:
         path = _agent_file_path(checkout, arguments.get("path"))
         if not path.is_file():
             raise ValueError("File does not exist.")
-        if path.stat().st_size > 150_000:
-            raise ValueError("File exceeds the 150 KB read limit; search or inspect a smaller file.")
-        return path.read_text(encoding="utf-8")
+        if path.stat().st_size > 1_000_000:
+            raise ValueError("File exceeds the 1 MB read limit; search for a smaller relevant file.")
+        lines = path.read_text(encoding="utf-8").splitlines()
+        start_line = arguments.get("start_line", 1)
+        end_line = arguments.get("end_line")
+        if not isinstance(start_line, int) or isinstance(start_line, bool) or start_line < 1:
+            raise ValueError("start_line must be a positive integer.")
+        if end_line is not None and (
+            not isinstance(end_line, int) or isinstance(end_line, bool) or end_line < start_line
+        ):
+            raise ValueError("end_line must be an integer greater than or equal to start_line.")
+        end_line = min(end_line or start_line + 79, start_line + 119, len(lines))
+        selected = lines[start_line - 1:end_line]
+        if not selected:
+            raise ValueError(f"Requested line range starts beyond end of file ({len(lines)} lines).")
+        content = "\n".join(
+            f"{line_number}: {line}"
+            for line_number, line in enumerate(selected, start_line)
+        )
+        if len(content) > 5500:
+            content = content[:5500] + f"\n...[range truncated; file has {len(lines)} lines]"
+        if end_line < len(lines):
+            content += f"\n...[showing lines {start_line}-{end_line} of {len(lines)}; request another range to continue]"
+        return content
     if name == "list_files":
         return _agent_list_files(checkout, arguments.get("pattern"))
     if name == "search_files":
@@ -460,7 +483,12 @@ def _groq_tool_log_details(name: str, arguments: dict) -> str:
         return ""
     if name in ("read_file", "write_file", "edit_file"):
         value = arguments.get("path")
-        return f" path={value!r}" if isinstance(value, str) else ""
+        details = f" path={value!r}" if isinstance(value, str) else ""
+        if isinstance(arguments.get("start_line"), int):
+            details += f" start_line={arguments['start_line']}"
+        if isinstance(arguments.get("end_line"), int):
+            details += f" end_line={arguments['end_line']}"
+        return details
     if name == "list_files":
         value = arguments.get("pattern")
         return f" pattern={value!r}" if isinstance(value, str) else ""
@@ -524,7 +552,7 @@ def _compact_groq_messages(messages: list[dict], max_history_chars: int = 10000)
     ]
 
 
-def _bound_groq_tool_result(result: str, limit: int = 2500) -> str:
+def _bound_groq_tool_result(result: str, limit: int = 6000) -> str:
     """Bound tool output so repository listings and files cannot flood model context."""
     value = str(result)
     if len(value) <= limit:
