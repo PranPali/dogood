@@ -362,3 +362,37 @@ def test_groq_rate_limit_delay_respects_reset_headers(headers, attempt, expected
     from src.ci_pipeline import _groq_rate_limit_delay
 
     assert _groq_rate_limit_delay(headers, attempt) == expected
+
+
+
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        ({"path": "large.py"}, "1: line 1"),
+        ({"path": "large.py", "start_line": 90, "end_line": 92}, "90: line 90"),
+    ],
+)
+def test_groq_read_file_supports_bounded_line_ranges(tmp_path, arguments, expected):
+    from src.ci_pipeline import _execute_groq_tool
+
+    target = tmp_path / "large.py"
+    target.write_text("\n".join(f"line {number}" for number in range(1, 151)), encoding="utf-8")
+
+    result = _execute_groq_tool(tmp_path, "read_file", arguments)
+
+    assert expected in result
+    assert len(result) < 6000
+    if "start_line" not in arguments:
+        assert "request another range" in result
+    else:
+        assert "90: line 90" in result
+        assert "92: line 92" in result
+        assert "93: line 93" not in result
+
+
+def test_groq_read_file_rejects_invalid_line_ranges(tmp_path):
+    from src.ci_pipeline import _execute_groq_tool
+
+    (tmp_path / "example.py").write_text("one\ntwo\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="start_line"):
+        _execute_groq_tool(tmp_path, "read_file", {"path": "example.py", "start_line": 0})
