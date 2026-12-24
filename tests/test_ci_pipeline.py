@@ -294,6 +294,69 @@ def test_candidate_selection_skips_scope_mismatch_before_daily_claim(tmp_path, m
     assert claims == [("example/valid-repo", 11)]
 
 
+
+def test_candidate_selection_skips_closed_issue_before_daily_claim(tmp_path, monkeypatch):
+    import json
+    import src.db as db
+    import src.ci_pipeline as pipeline
+
+    candidates = [
+        {
+            "full_name": "example/closed-repo", "number": 10,
+            "title": "Closed bug", "body": "A detailed closed issue description.",
+            "language": "Python", "labels": "[]", "is_assigned": 0,
+        },
+        {
+            "full_name": "example/open-repo", "number": 11,
+            "title": "Open bug", "body": "A detailed open issue description.",
+            "language": "Python", "labels": "[]", "is_assigned": 0,
+        },
+    ]
+    claims = []
+    monkeypatch.setattr(db, "get_connection", lambda: object())
+    monkeypatch.setattr(db, "get_top_issues", lambda conn, limit: candidates)
+    monkeypatch.setattr(
+        db, "claim_daily_issue_attempt",
+        lambda conn, full_name, number, agent: claims.append((full_name, number)) or True,
+    )
+    monkeypatch.setattr(
+        pipeline, "_github_issue_is_open",
+        lambda full_name, number: full_name == "example/open-repo",
+    )
+
+    output = tmp_path / "candidate.json"
+    assert pipeline.export_candidate(str(output)) is True
+    candidate = json.loads(output.read_text(encoding="utf-8"))
+
+    assert candidate["full_name"] == "example/open-repo"
+    assert candidate["issue_number"] == 11
+    assert claims == [("example/open-repo", 11)]
+
+
+def test_candidate_selection_skips_issue_when_live_state_cannot_be_verified(tmp_path, monkeypatch):
+    import src.db as db
+    import src.ci_pipeline as pipeline
+
+    candidates = [{
+        "full_name": "example/unverified-repo", "number": 10,
+        "title": "Bug", "body": "A detailed issue description.",
+        "language": "Python", "labels": "[]", "is_assigned": 0,
+    }]
+    claims = []
+    monkeypatch.setattr(db, "get_connection", lambda: object())
+    monkeypatch.setattr(db, "get_top_issues", lambda conn, limit: candidates)
+    monkeypatch.setattr(
+        db, "claim_daily_issue_attempt",
+        lambda *args: claims.append(args) or True,
+    )
+    def unavailable(*args):
+        raise RuntimeError("GitHub API unavailable")
+    monkeypatch.setattr(pipeline, "_github_issue_is_open", unavailable)
+
+    assert pipeline.export_candidate(str(tmp_path / "candidate.json")) is False
+    assert claims == []
+
+
 def test_scope_preflight_accepts_issue_when_named_integration_exists(monkeypatch):
     import src.ci_pipeline as pipeline
 
