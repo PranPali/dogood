@@ -309,7 +309,7 @@ def test_candidate_selection_skips_closed_issue_before_daily_claim(tmp_path, mon
         },
         {
             "full_name": "example/open-repo", "number": 11,
-            "title": "Open bug", "body": "A detailed open issue description.",
+            "title": "Open bug", "body": "A detailed open issue description that is definitely longer than fifty characters.",
             "language": "Python", "labels": "[]", "is_assigned": 0,
         },
     ]
