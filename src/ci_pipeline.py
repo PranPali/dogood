@@ -207,6 +207,17 @@ def _has_non_actionable_labels(labels: list[str], skip_labels: set[str]) -> bool
     return bool(normalized & blocked)
 
 
+def _github_issue_is_open(full_name: str, issue_number: int) -> bool:
+    """Verify cached discovery data still refers to an open issue before reserving it."""
+    token = os.getenv("GITHUB_TOKEN") or os.getenv("GH_TOKEN")
+    if not token:
+        raise RuntimeError("A GitHub discovery token is required to verify issue state.")
+    issue = GitHubAPI(token).request(
+        "GET", f"/repos/{full_name}/issues/{issue_number}"
+    )
+    return issue.get("state") == "open" and "pull_request" not in issue
+
+
 def export_candidate(output: str) -> bool:
     from src.db import get_connection, get_top_issues, claim_daily_issue_attempt
     from src.config import SUPPORTED_LANGUAGES, SKIP_LABELS, BLOCKED_ORGS, BLOCKED_REPOS
@@ -233,6 +244,20 @@ def export_candidate(output: str) -> bool:
         if _has_non_actionable_labels(labels, SKIP_LABELS):
             continue
         if issue.get("is_assigned"):
+            continue
+        try:
+            issue_number = int(issue.get("number"))
+            if not _github_issue_is_open(full_name, issue_number):
+                print(
+                    f"Skipping stale candidate {full_name}#{issue_number}: "
+                    "issue is closed or is a pull request."
+                )
+                continue
+        except (TypeError, ValueError, RuntimeError, urllib.error.URLError, TimeoutError) as exc:
+            print(
+                f"Skipping candidate {full_name}#{issue.get('number')}: "
+                f"live issue state could not be verified ({type(exc).__name__})."
+            )
             continue
         body = issue.get("body") or ""
         title = issue.get("title") or ""
