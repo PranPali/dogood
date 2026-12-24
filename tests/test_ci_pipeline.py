@@ -103,7 +103,7 @@ def test_groq_agent_file_tools_are_confined_and_protect_workflows(tmp_path):
 
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "example.py").write_text("value = 1\n", encoding="utf-8")
-    assert _execute_groq_tool(tmp_path, "read_file", {"path": "src/example.py"}) == "value = 1\n"
+    assert _execute_groq_tool(tmp_path, "read_file", {"path": "src/example.py"}) == "1: value = 1"
     assert "src/example.py" in _execute_groq_tool(
         tmp_path, "list_files", {"pattern": "**/*.py"}
     )
@@ -273,6 +273,7 @@ def test_candidate_selection_skips_scope_mismatch_before_daily_claim(tmp_path, m
     claims = []
     monkeypatch.setattr(db, "get_connection", lambda: object())
     monkeypatch.setattr(db, "get_top_issues", lambda conn, limit: candidates)
+    monkeypatch.setattr(pipeline, "_github_issue_is_open", lambda full_name, number: True)
     monkeypatch.setattr(
         db, "claim_daily_issue_attempt",
         lambda conn, full_name, number, agent: claims.append((full_name, number)) or True,
