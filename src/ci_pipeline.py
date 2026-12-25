@@ -666,7 +666,7 @@ def _groq_rate_limit_delay(headers: object, attempt: int) -> float:
             ))
 
     if delays:
-        return min(max(max(delays), 1.0), 60.0)
+        return min(max(max(delays), 1.0), 300.0)
     return min(15.0 * (max(attempt, 0) + 1), 60.0)
 
 
