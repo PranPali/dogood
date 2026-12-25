@@ -656,20 +656,18 @@ def _groq_rate_limit_delay(headers: object, attempt: int) -> float:
     except ValueError:
         pass
 
-    for header in ("x-ratelimit-reset-tokens", "x-ratelimit-reset-requests"):
-        reset = normalized.get(header, "")
-        if not reset:
-            continue
-        parts = re.findall(r"(\d+(?:\.\d+)?)(ms|s|m|h)", reset.lower())
+    reset = normalized.get("x-ratelimit-reset-tokens", "")
+    if reset:
+        parts = re.findall(r"(\d+(?:\.\d+)?)(ms|s|m)", reset.lower())
         if parts and "".join(number + unit for number, unit in parts) == reset.lower().replace(" ", ""):
             delays.append(sum(
-                float(number) * {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}[unit]
+                float(number) * {"ms": 0.001, "s": 1.0, "m": 60.0}[unit]
                 for number, unit in parts
             ))
 
     if delays:
-        return min(max(max(delays), 1.0), 300.0)
-    return min(30.0 * (2 ** max(attempt, 0)), 300.0)
+        return min(max(max(delays), 1.0), 60.0)
+    return min(15.0 * (max(attempt, 0) + 1), 60.0)
 
 
 def _compact_groq_messages(messages: list[dict], max_history_chars: int = 10000) -> list[dict]:
