@@ -94,7 +94,7 @@ process.
 - `GROQ_API_KEY`: a GroqCloud API key. It is exposed only to the patch
   generation job. Groq model access and free-tier quotas are subject to the
   current account and model rate limits. The default model is
-  `openai/gpt-oss-20b`; you can override it with the Actions variable
+  `openai/gpt-oss-120b`; you can override it with the Actions variable
   `DOGOOD_GROQ_MODEL` (or leave that variable unset).
 
 Do not put either secret in the repository, candidate artifact, or patch
