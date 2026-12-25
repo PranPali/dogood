@@ -1026,6 +1026,8 @@ def _run_javascript_validation(root: Path, patch: dict) -> None:
         if not isinstance(scripts, dict) or not scripts.get("test"):
             print(f"No test script found in {package_dir.relative_to(root)}; JS tests skipped.")
             continue
+        test_script = str(scripts["test"]).casefold()
+        runner = "jest" if "jest" in test_script else "vitest" if "vitest" in test_script else "script"
 
         root_manifest_path = root / "package.json"
         try:
@@ -1070,17 +1072,31 @@ def _run_javascript_validation(root: Path, patch: dict) -> None:
                 ["corepack", "pnpm", "install", "--frozen-lockfile", "--filter", f"{name}..."],
                 cwd=workspace_root, timeout=1200,
             )
-            command = ["corepack", "pnpm", "--filter", name, "exec", "jest", "--runInBand"]
-            command.extend(target or ["--passWithNoTests"])
+            if runner == "jest":
+                command = ["corepack", "pnpm", "--filter", name, "exec", "jest", "--runInBand"]
+            elif runner == "vitest":
+                command = ["corepack", "pnpm", "--filter", name, "exec", "vitest", "run"]
+            else:
+                command = ["corepack", "pnpm", "--filter", name, "test", "--"]
+            command.extend(target or (["--passWithNoTests"] if runner == "jest" else []))
             _run(command, cwd=workspace_root, timeout=1200)
         elif manager.startswith("yarn") or manager == "yarn":
             _run(["corepack", "yarn", "install", "--immutable"], cwd=workspace_root, timeout=1200)
-            command = ["corepack", "yarn", "workspace", name, "test", "--runInBand"]
+            command = ["corepack", "yarn", "workspace", name, "test"]
+            if runner == "jest":
+                command.append("--runInBand")
+            elif runner == "vitest":
+                command.append("run")
             command.extend(target)
             _run(command, cwd=workspace_root, timeout=1200)
         elif manager.startswith("npm") or manager == "npm":
             _run(["npm", "ci"], cwd=workspace_root, timeout=1200)
-            command = ["npm", "test", "--", "--runInBand", *target]
+            command = ["npm", "test", "--"]
+            if runner == "jest":
+                command.append("--runInBand")
+            elif runner == "vitest":
+                command.append("run")
+            command.extend(target)
             _run(command, cwd=package_dir, timeout=1200)
         else:
             print(f"Unsupported JS package manager for {name}; JS tests skipped.")
