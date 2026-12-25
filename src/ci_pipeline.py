@@ -842,6 +842,11 @@ Instructions:
 
     for turn in range(1, MAX_AGENT_TURNS + 1):
         turn_count = turn
+        if turn > 1:
+            # Free Groq models share an 8K TPM window; each turn resends the prompt.
+            # Let the previous request age out before sending the next full context.
+            print("Groq TPM pacing: waiting 60 seconds before the next context-heavy turn.")
+            time.sleep(60)
         print(f"Groq request: turn={turn}")
         message_size = len(json.dumps(messages, ensure_ascii=False))
         base_size = len(json.dumps(messages[:2], ensure_ascii=False))
