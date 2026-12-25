@@ -417,7 +417,7 @@ def test_repository_upsert_handles_github_id_conflict_after_repository_rename():
     ("headers", "attempt", "expected"),
     [
         ({"x-ratelimit-reset-tokens": "6.4s"}, 0, 6.4),
-        ({"X-RateLimit-Reset-Tokens": "1m2s"}, 0, 60.0),
+        ({"X-RateLimit-Reset-Tokens": "1m2s"}, 0, 62.0),
         ({"retry-after": "2.5"}, 0, 2.5),
         ({}, 1, 30.0),
     ],
