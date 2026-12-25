@@ -329,14 +329,14 @@ GROQ_TOOLS = [
     }},
     {"type": "function", "function": {
         "name": "list_files",
-        "description": "List repository files matching a glob pattern, such as src/**/*.py or **/*test*.py.",
+        "description": "List files matching a path or glob. A directory like src or a shorthand name like AddSheet is searched recursively. Use only when supplied issue context is insufficient.",
         "parameters": {"type": "object", "properties": {
             "pattern": {"type": "string", "description": "Repository-relative glob pattern"}
         }, "required": ["pattern"]},
     }},
     {"type": "function", "function": {
         "name": "search_files",
-        "description": "Search text in repository files. Always provide query. If unsure, use a short literal term. Returns matching lines and short context.",
+        "description": "Search text in files matched by a path or glob. A directory like src or a shorthand filename like AddSheet is searched recursively. Prefer supplied issue context; use one narrow search only if needed.",
         "parameters": {"type": "object", "properties": {
             "query": {"type": "string", "description": "Literal text to search for"},
             "pattern": {"type": "string", "description": "Glob pattern; defaults to source-like files"}
@@ -643,29 +643,33 @@ def _build_issue_repository_context(checkout: Path, candidate: dict, max_chars: 
 
 
 def _groq_rate_limit_delay(headers: object, attempt: int) -> float:
-    """Honor Groq's token-window reset headers before retrying a 429."""
+    """Wait for the longest advertised token/request cooldown before retrying."""
     normalized = {}
     if hasattr(headers, "items"):
         normalized = {str(key).lower(): str(value).strip() for key, value in headers.items()}
 
+    delays = []
     retry_after = normalized.get("retry-after", "")
     try:
         if retry_after:
-            return min(max(float(retry_after), 1.0), 60.0)
+            delays.append(float(retry_after))
     except ValueError:
         pass
 
-    reset = normalized.get("x-ratelimit-reset-tokens", "")
-    if reset:
-        parts = re.findall(r"(\d+(?:\.\d+)?)(ms|s|m)", reset.lower())
+    for header in ("x-ratelimit-reset-tokens", "x-ratelimit-reset-requests"):
+        reset = normalized.get(header, "")
+        if not reset:
+            continue
+        parts = re.findall(r"(\d+(?:\.\d+)?)(ms|s|m|h)", reset.lower())
         if parts and "".join(number + unit for number, unit in parts) == reset.lower().replace(" ", ""):
-            seconds = sum(
-                float(number) * {"ms": 0.001, "s": 1.0, "m": 60.0}[unit]
+            delays.append(sum(
+                float(number) * {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}[unit]
                 for number, unit in parts
-            )
-            return min(max(seconds, 1.0), 60.0)
+            ))
 
-    return min(15.0 * (max(attempt, 0) + 1), 60.0)
+    if delays:
+        return min(max(max(delays), 1.0), 300.0)
+    return min(30.0 * (2 ** max(attempt, 0)), 300.0)
 
 
 def _compact_groq_messages(messages: list[dict], max_history_chars: int = 10000) -> list[dict]:
