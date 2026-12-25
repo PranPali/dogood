@@ -122,8 +122,10 @@ token, and it cannot invoke shell, web, or subagent tools, but this should not
 be represented as a complete isolation boundary.
 
 Validation always checks patch paths, file sizes, whitespace, and Python
-syntax. When a Python project declares pytest, the validation job attempts its
-test suite. Tests run in a separate job with no secrets; projects that require
+syntax. Python projects with pytest run their test suite. JavaScript/TypeScript
+packages with a supported package manager run a focused matching Jest/Vitest
+test when one exists (otherwise the package test script runs). All target
+repository tests run in a separate job with no secrets; projects that require
 additional services or unavailable dependencies may fail validation and will
 not be published. The workflow caches its SQLite daily-attempt state between
 runs; GitHub cache eviction means this is best-effort persistence, not a
