@@ -995,6 +995,97 @@ Instructions:
     print(f"Prepared {len(files)} changed file(s) for isolated validation.")
     return True
 
+def _run_javascript_validation(root: Path, patch: dict) -> None:
+    """Run a focused JS/TS test when the changed package exposes one."""
+    extensions = {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"}
+    changed = [
+        item["path"] for item in patch["files"]
+        if PurePosixPath(item["path"]).suffix.lower() in extensions
+    ]
+    if not changed:
+        return
+
+    package_dirs = []
+    for relative in changed:
+        current = (root / relative).parent
+        while current == root or root in current.parents:
+            if (current / "package.json").is_file():
+                if current not in package_dirs:
+                    package_dirs.append(current)
+                break
+            if current == root:
+                break
+            current = current.parent
+
+    for package_dir in package_dirs:
+        try:
+            package = json.loads((package_dir / "package.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        scripts = package.get("scripts") or {}
+        if not isinstance(scripts, dict) or not scripts.get("test"):
+            print(f"No test script found in {package_dir.relative_to(root)}; JS tests skipped.")
+            continue
+
+        root_manifest_path = root / "package.json"
+        try:
+            root_manifest = json.loads(root_manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            root_manifest = {}
+        manager = str(root_manifest.get("packageManager") or package.get("packageManager") or "")
+        if not manager:
+            manager = (
+                "pnpm" if (root / "pnpm-lock.yaml").exists() else
+                "yarn" if (root / "yarn.lock").exists() else
+                "npm" if (root / "package-lock.json").exists() else ""
+            )
+        name = package.get("name")
+        if not isinstance(name, str) or not name:
+            print(f"Package name missing in {package_dir}; JS tests skipped.")
+            continue
+
+        focused_tests = []
+        for relative in changed:
+            changed_path = PurePosixPath(relative)
+            try:
+                local_path = changed_path.relative_to(package_dir.relative_to(root))
+            except ValueError:
+                continue
+            if "src" not in local_path.parts:
+                continue
+            src_index = local_path.parts.index("src")
+            suffix = local_path.suffix
+            test_relative = (
+                PurePosixPath("__tests__")
+                / PurePosixPath(*local_path.parts[src_index + 1:-1])
+                / f"{local_path.stem}.test{suffix}"
+            )
+            if (package_dir / str(test_relative)).is_file():
+                focused_tests.append(str(test_relative))
+
+        target = sorted(set(focused_tests))
+        workspace_root = root if (root / "pnpm-workspace.yaml").exists() else package_dir
+        if manager.startswith("pnpm") or manager == "pnpm":
+            _run(
+                ["corepack", "pnpm", "install", "--frozen-lockfile", "--filter", f"{name}..."],
+                cwd=workspace_root, timeout=1200,
+            )
+            command = ["corepack", "pnpm", "--filter", name, "exec", "jest", "--runInBand"]
+            command.extend(target or ["--passWithNoTests"])
+            _run(command, cwd=workspace_root, timeout=1200)
+        elif manager.startswith("yarn") or manager == "yarn":
+            _run(["corepack", "yarn", "install", "--immutable"], cwd=workspace_root, timeout=1200)
+            command = ["corepack", "yarn", "workspace", name, "test", "--runInBand"]
+            command.extend(target)
+            _run(command, cwd=workspace_root, timeout=1200)
+        elif manager.startswith("npm") or manager == "npm":
+            _run(["npm", "ci"], cwd=workspace_root, timeout=1200)
+            command = ["npm", "test", "--", "--runInBand", *target]
+            _run(command, cwd=package_dir, timeout=1200)
+        else:
+            print(f"Unsupported JS package manager for {name}; JS tests skipped.")
+
+
 def validate_patch(patch_path: str, candidate_path: str, workspace: str) -> bool:
     """Apply the patch and run checks in a job with no credentials."""
     patch = validate_patch_document(_load_json(patch_path))
@@ -1028,6 +1119,7 @@ def validate_patch(patch_path: str, candidate_path: str, workspace: str) -> bool
             print("pytest is not installed; syntax checks only.")
         else:
             _run([sys.executable, "-m", "pytest", "-q"], cwd=root, timeout=600)
+    _run_javascript_validation(root, patch)
     print("Patch validation passed.")
     return True
 
