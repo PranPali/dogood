@@ -107,11 +107,11 @@ and credential-free validation still run, but the publisher is skipped and no
 branch or pull request is created. Set `dry_run: false` only when you
 intentionally want that manual run to publish after validation.
 
-Scheduled runs are also dry-run by default. To enable scheduled publishing
-later, add the repository Actions variable `DOGOOD_DRY_RUN` with the value
-`false`. Leave it unset (or set it to any other value) to keep scheduled runs
-in dry-run mode. This setting does not bypass validation, duplicate-PR checks,
-or the publisher's upstream-base checks.
+Scheduled runs publish a pull request automatically after the separate
+validation job passes. No `DOGOOD_DRY_RUN` variable is required. Manual
+`workflow_dispatch` runs still default to dry-run; set `dry_run: false` only
+when you intentionally want a manual run to publish. Scheduled publishing does
+not bypass validation, duplicate-PR checks, or the publisher's upstream-base checks.
 
 ### Security and validation limits
 
