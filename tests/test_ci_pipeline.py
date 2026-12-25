@@ -481,8 +481,8 @@ def test_issue_hint_extraction_finds_explicit_paths_and_code_symbols():
 
     candidate = {
         "body": (
-            "The sheet in \`SparkyFitnessMobile/src/components/AddSheet.tsx\` "
-            "uses \`SheetScrollBody\` and \`enableDynamicSizing\`."
+            "The sheet in " + chr(96) + "SparkyFitnessMobile/src/components/AddSheet.tsx" + chr(96) + " "
+            "uses " + chr(96) + "SheetScrollBody" + chr(96) + " and " + chr(96) + "enableDynamicSizing" + chr(96) + "."
         )
     }
     paths, symbols = _extract_issue_hints(candidate)
@@ -511,7 +511,7 @@ def test_issue_repository_context_preloads_explicit_file_and_symbol_matches(tmp_
 
     context = _build_issue_repository_context(
         tmp_path,
-        {"body": "See \`mobile/src/AddSheet.tsx\` and \`SheetScrollBody\`."},
+        {"body": "See " + chr(96) + "mobile/src/AddSheet.tsx" + chr(96) + " and " + chr(96) + "SheetScrollBody" + chr(96) + "."},
     )
 
     assert "mobile/src/AddSheet.tsx" in context
