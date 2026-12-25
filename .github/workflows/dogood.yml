@@ -250,7 +250,7 @@ jobs:
 
   publish:
     needs: [discover, agent, validate-patch]
-    if: needs.agent.outputs.patch_found == 'true' && needs.validate-patch.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.dry_run == false) || (github.event_name == 'schedule' && vars.DOGOOD_DRY_RUN == 'false'))
+    if: needs.agent.outputs.patch_found == 'true' && needs.validate-patch.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions: {}
