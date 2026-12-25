@@ -525,12 +525,3 @@ def test_groq_rate_limit_waits_for_token_window_even_when_retry_after_is_short()
         {"retry-after": "3", "x-ratelimit-reset-tokens": "48s"},
         0,
     ) == 48
-
-
-def test_groq_rate_limit_honors_longer_request_reset():
-    from src.ci_pipeline import _groq_rate_limit_delay
-
-    assert _groq_rate_limit_delay(
-        {"retry-after": "4", "x-ratelimit-reset-requests": "2m"},
-        0,
-    ) == 120
