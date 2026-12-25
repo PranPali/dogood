@@ -525,3 +525,43 @@ def test_groq_rate_limit_waits_for_token_window_even_when_retry_after_is_short()
         {"retry-after": "3", "x-ratelimit-reset-tokens": "48s"},
         0,
     ) == 48
+
+
+def test_publisher_syncs_existing_fork_when_upstream_commit_is_missing():
+    from src.ci_pipeline import _ensure_fork_has_base_commit
+
+    class FakeGitHub:
+        def __init__(self):
+            self.calls = []
+            self.commit_checks = 0
+
+        def request(self, method, path, payload=None):
+            self.calls.append((method, path, payload))
+            if method == "GET" and "/git/commits/" in path:
+                self.commit_checks += 1
+                if self.commit_checks == 1:
+                    raise RuntimeError("GitHub API GET commit failed (404): missing")
+            return {}
+
+    api = FakeGitHub()
+    _ensure_fork_has_base_commit(api, "PranPali", "project", "main", "a" * 40)
+
+    assert api.calls[0][0] == "GET"
+    assert api.calls[1] == (
+        "POST", "/repos/PranPali/project/merge-upstream", {"branch": "main"}
+    )
+    assert api.calls[2][0] == "GET"
+
+
+def test_publisher_does_not_sync_fork_for_non_404_errors():
+    import pytest
+    from src.ci_pipeline import _ensure_fork_has_base_commit
+
+    class FakeGitHub:
+        def request(self, method, path, payload=None):
+            raise RuntimeError("GitHub API GET commit failed (403): forbidden")
+
+    with pytest.raises(RuntimeError, match="403"):
+        _ensure_fork_has_base_commit(
+            FakeGitHub(), "PranPali", "project", "main", "a" * 40
+        )
