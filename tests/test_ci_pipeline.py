@@ -565,3 +565,43 @@ def test_publisher_does_not_sync_fork_for_non_404_errors():
         _ensure_fork_has_base_commit(
             FakeGitHub(), "PranPali", "project", "main", "a" * 40
         )
+
+
+def test_javascript_validation_runs_focused_pnpm_test(tmp_path, monkeypatch):
+    import json
+    import src.ci_pipeline as pipeline
+
+    (tmp_path / "package.json").write_text(
+        json.dumps({"packageManager": "pnpm@10.33.4"}),
+        encoding="utf-8",
+    )
+    (tmp_path / "pnpm-workspace.yaml").write_text("packages:\n  - 'SparkyFitnessMobile'\n", encoding="utf-8")
+    package_dir = tmp_path / "SparkyFitnessMobile"
+    (package_dir / "src" / "components").mkdir(parents=True)
+    (package_dir / "__tests__" / "components").mkdir(parents=True)
+    (package_dir / "package.json").write_text(
+        json.dumps({"name": "sparkyfitnessmobile", "scripts": {"test": "jest"}}),
+        encoding="utf-8",
+    )
+    (package_dir / "__tests__" / "components" / "AddSheet.test.tsx").write_text(
+        "test('focused', () => {});\n",
+        encoding="utf-8",
+    )
+    calls = []
+    monkeypatch.setattr(
+        pipeline, "_run",
+        lambda command, **kwargs: calls.append((command, kwargs.get("cwd"))) or "",
+    )
+
+    pipeline._run_javascript_validation(
+        tmp_path,
+        {"files": [{"path": "SparkyFitnessMobile/src/components/AddSheet.tsx"}]},
+    )
+
+    assert calls[0][0][:4] == [
+        "corepack", "pnpm", "install", "--frozen-lockfile"
+    ]
+    assert any(
+        "__tests__/components/AddSheet.test.tsx" in command
+        for command, _ in calls
+    )
