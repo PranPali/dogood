@@ -98,7 +98,7 @@ process.
   `DOGOOD_GROQ_MODEL` (or leave that variable unset).
 
 Do not put either secret in the repository, candidate artifact, or patch
-artifact. The workflow is scheduled for 03:17 UTC (08:47 India Standard Time).
+artifact. The workflow is scheduled for 03:29 UTC (08:59 India Standard Time).
 GitHub scheduled workflows run from the repository's default branch, so the
 workflow must be merged into that branch before the schedule becomes active.
 You can also start it manually with `workflow_dispatch`. Manual runs expose a
