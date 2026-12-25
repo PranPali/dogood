@@ -551,7 +551,7 @@ def _groq_tool_log_details(name: str, arguments: dict) -> str:
 def _extract_issue_hints(candidate: dict) -> tuple[list[str], list[str]]:
     """Extract explicit repository paths and code identifiers from issue prose."""
     body = str(candidate.get("body") or "")
-    spans = re.findall(r"\`([^\`\n]{1,200})\`", body)
+    spans = re.findall(re.escape(chr(96)) + r"([^\n]{1,200}?)" + re.escape(chr(96)), body)
     path_hints = []
     symbols = []
     source_extensions = (".py", ".ts", ".tsx", ".js", ".jsx", ".java", ".kt", ".go", ".rs", ".swift", ".css", ".scss", ".json", ".yml", ".yaml")
