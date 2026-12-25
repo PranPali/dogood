@@ -460,3 +460,59 @@ def test_groq_read_file_rejects_invalid_line_ranges(tmp_path):
     (tmp_path / "example.py").write_text("one\ntwo\n", encoding="utf-8")
     with pytest.raises(ValueError, match="start_line"):
         _execute_groq_tool(tmp_path, "read_file", {"path": "example.py", "start_line": 0})
+
+
+def test_agent_file_tools_expand_directory_and_filename_patterns(tmp_path):
+    from src.ci_pipeline import _agent_list_files, _agent_search_files
+
+    nested = tmp_path / "src" / "components"
+    nested.mkdir(parents=True)
+    target = nested / "AddSheet.tsx"
+    target.write_text("const SheetScrollBody = 'needle';\n", encoding="utf-8")
+
+    assert "src/components/AddSheet.tsx" in _agent_list_files(tmp_path, "src")
+    assert "src/components/AddSheet.tsx" in _agent_list_files(tmp_path, "*")
+    assert "needle" in _agent_search_files(tmp_path, "needle", "src")
+    assert "needle" in _agent_search_files(tmp_path, "needle", "AddSheet")
+
+
+def test_issue_hint_extraction_finds_explicit_paths_and_code_symbols():
+    from src.ci_pipeline import _extract_issue_hints
+
+    candidate = {
+        "body": (
+            "The sheet in \`SparkyFitnessMobile/src/components/AddSheet.tsx\` "
+            "uses \`SheetScrollBody\` and \`enableDynamicSizing\`."
+        )
+    }
+    paths, symbols = _extract_issue_hints(candidate)
+
+    assert paths == ["SparkyFitnessMobile/src/components/AddSheet.tsx"]
+    assert "SheetScrollBody" in symbols
+    assert "enableDynamicSizing" in symbols
+
+
+def test_issue_repository_context_preloads_explicit_file_and_symbol_matches(tmp_path):
+    import subprocess
+    from src.ci_pipeline import _build_issue_repository_context
+
+    component = tmp_path / "mobile" / "src" / "AddSheet.tsx"
+    component.parent.mkdir(parents=True)
+    component.write_text(
+        "import React from 'react';\nconst SheetScrollBody = true;\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "fixture"],
+        cwd=tmp_path, check=True, capture_output=True,
+    )
+
+    context = _build_issue_repository_context(
+        tmp_path,
+        {"body": "See \`mobile/src/AddSheet.tsx\` and \`SheetScrollBody\`."},
+    )
+
+    assert "mobile/src/AddSheet.tsx" in context
+    assert "SheetScrollBody" in context
