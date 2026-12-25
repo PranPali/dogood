@@ -1058,6 +1058,21 @@ class GitHubAPI:
             raise RuntimeError(f"GitHub API {method} {path} failed ({error.code}): {detail}") from error
 
 
+def _ensure_fork_has_base_commit(api: GitHubAPI, username: str, repo: str, branch: str, base_sha: str) -> None:
+    """Ensure an existing fork has the upstream commit before creating Git objects."""
+    commit_path = f"/repos/{username}/{repo}/git/commits/{base_sha}"
+    try:
+        api.request("GET", commit_path)
+        return
+    except RuntimeError as error:
+        if "failed (404)" not in str(error):
+            raise
+    print(f"Fork {username}/{repo} is missing upstream commit {base_sha[:12]}; syncing {branch}.")
+    api.request("POST", f"/repos/{username}/{repo}/merge-upstream", {"branch": branch})
+    api.request("GET", commit_path)
+
+
+
 def publish_patch(patch_path: str, candidate_path: str) -> str:
     patch = validate_patch_document(_load_json(patch_path))
     candidate = validate_candidate_document(_load_json(candidate_path))
@@ -1109,7 +1124,7 @@ def publish_patch(patch_path: str, candidate_path: str) -> str:
         if not fork:
             raise RuntimeError("Fork creation was requested but the fork did not become available.")
 
-    api.request("GET", f"/repos/{username}/{repo}/git/commits/{patch['base_sha']}")
+    _ensure_fork_has_base_commit(api, username, repo, default_branch, patch["base_sha"])
     entries = []
     for item in patch["files"]:
         blob = api.request("POST", f"/repos/{username}/{repo}/git/blobs", {
