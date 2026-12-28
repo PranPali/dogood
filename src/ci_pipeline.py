@@ -18,7 +18,7 @@ from pathlib import Path, PurePosixPath
 MAX_FILES = 20
 MAX_FILE_BYTES = 1_000_000
 MAX_TOTAL_BYTES = 2_000_000
-MAX_AGENT_TURNS = 8
+MAX_AGENT_TURNS = 10
 MAX_REPEATED_INSPECTION_CALLS = 2
 BLOCKED_PATH_PREFIXES = (".git/", ".github/workflows/")
 BLOCKED_PATHS = {".git", ".gitmodules", ".gitconfig"}
@@ -360,6 +360,16 @@ GROQ_TOOLS = [
         }, "required": ["path", "old_text", "new_text"]},
     }},
 ]
+
+
+def _groq_tools_for_progress(search_calls: int) -> list[dict]:
+    """After two searches, require the agent to inspect or edit discovered files."""
+    if search_calls < 2:
+        return GROQ_TOOLS
+    return [
+        tool for tool in GROQ_TOOLS
+        if tool["function"]["name"] not in ("search_files", "list_files")
+    ]
 
 
 def _agent_file_path(checkout: Path, value: str) -> Path:
@@ -836,6 +846,7 @@ Instructions:
     edited_paths: set[str] = set()
     tool_signature_counts: dict[str, int] = {}
     repeated_inspection_calls = 0
+    search_calls = 0
     no_tool_call_response = False
 
     for turn in range(1, MAX_AGENT_TURNS + 1):
@@ -856,7 +867,7 @@ Instructions:
         for request_attempt in range(4):
             try:
                 response = client.chat.completions.create(
-                    model=model, messages=messages, tools=GROQ_TOOLS,
+                    model=model, messages=messages, tools=_groq_tools_for_progress(search_calls),
                     tool_choice="auto", temperature=0.2,
                     max_completion_tokens=512 if request_attempt else 768,
                 )
@@ -890,6 +901,8 @@ Instructions:
         for tool_call in tool_calls:
             tool_call_count += 1
             tool_name = tool_call.function.name
+            if tool_name == "search_files":
+                search_calls += 1
             arguments = {}
             try:
                 arguments = json.loads(tool_call.function.arguments or "{}")
@@ -928,7 +941,10 @@ Instructions:
             print("Groq agent stopped after three repeated inspection calls across the run.")
             break
     else:
-        raise RuntimeError(f"Groq agent reached the {MAX_AGENT_TURNS}-turn limit without completing.")
+        print(
+            f"Groq agent reached the {MAX_AGENT_TURNS}-turn limit; "
+            "preserving any completed edits and ending without another model request."
+        )
 
     final_message = response.choices[0].message
     output_text = final_message.content or ""
