@@ -610,7 +610,9 @@ def test_javascript_validation_runs_focused_pnpm_test(tmp_path, monkeypatch):
 def test_groq_agent_search_budget_switches_to_read_and_edit_tools():
     from src.ci_pipeline import GROQ_TOOLS, _groq_tools_for_progress
 
-    assert _groq_tools_for_progress(0) is GROQ_TOOLS
-    assert _groq_tools_for_progress(1) is GROQ_TOOLS
-    remaining = {item["function"]["name"] for item in _groq_tools_for_progress(2)}
-    assert remaining == {"read_file", "write_file", "edit_file"}
+    assert _groq_tools_for_progress(0, 0) is GROQ_TOOLS
+    assert _groq_tools_for_progress(1, 0) is GROQ_TOOLS
+    read_only = {item["function"]["name"] for item in _groq_tools_for_progress(2, 0)}
+    assert read_only == {"read_file"}
+    after_read = {item["function"]["name"] for item in _groq_tools_for_progress(2, 1)}
+    assert after_read == {"read_file", "write_file", "edit_file"}
