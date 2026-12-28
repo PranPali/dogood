@@ -605,3 +605,12 @@ def test_javascript_validation_runs_focused_pnpm_test(tmp_path, monkeypatch):
         "__tests__/components/AddSheet.test.tsx" in command
         for command, _ in calls
     )
+
+
+def test_groq_agent_search_budget_switches_to_read_and_edit_tools():
+    from src.ci_pipeline import GROQ_TOOLS, _groq_tools_for_progress
+
+    assert _groq_tools_for_progress(0) is GROQ_TOOLS
+    assert _groq_tools_for_progress(1) is GROQ_TOOLS
+    remaining = {item["function"]["name"] for item in _groq_tools_for_progress(2)}
+    assert remaining == {"read_file", "write_file", "edit_file"}
