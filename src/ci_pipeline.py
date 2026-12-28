@@ -362,7 +362,7 @@ GROQ_TOOLS = [
 ]
 
 
-def _groq_tools_for_progress(search_calls: int, read_calls: int) -> list[dict]:
+def _groq_tools_for_progress(search_calls: int, read_calls: int = 0) -> list[dict]:
     """After two searches, require a file read before allowing edits."""
     if search_calls < 2:
         return GROQ_TOOLS
