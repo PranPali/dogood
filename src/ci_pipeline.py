@@ -362,14 +362,15 @@ GROQ_TOOLS = [
 ]
 
 
-def _groq_tools_for_progress(search_calls: int) -> list[dict]:
-    """After two searches, require the agent to inspect or edit discovered files."""
+def _groq_tools_for_progress(search_calls: int, read_calls: int) -> list[dict]:
+    """After two searches, require a file read before allowing edits."""
     if search_calls < 2:
         return GROQ_TOOLS
-    return [
-        tool for tool in GROQ_TOOLS
-        if tool["function"]["name"] not in ("search_files", "list_files")
-    ]
+    if read_calls < 1:
+        allowed = {"read_file"}
+    else:
+        allowed = {"read_file", "write_file", "edit_file"}
+    return [tool for tool in GROQ_TOOLS if tool["function"]["name"] in allowed]
 
 
 def _agent_file_path(checkout: Path, value: str) -> Path:
@@ -847,6 +848,7 @@ Instructions:
     tool_signature_counts: dict[str, int] = {}
     repeated_inspection_calls = 0
     search_calls = 0
+    read_calls = 0
     no_tool_call_response = False
 
     for turn in range(1, MAX_AGENT_TURNS + 1):
@@ -867,7 +869,7 @@ Instructions:
         for request_attempt in range(4):
             try:
                 response = client.chat.completions.create(
-                    model=model, messages=messages, tools=_groq_tools_for_progress(search_calls),
+                    model=model, messages=messages, tools=_groq_tools_for_progress(search_calls, read_calls),
                     tool_choice="auto", temperature=0.2,
                     max_completion_tokens=512 if request_attempt else 768,
                 )
@@ -903,6 +905,8 @@ Instructions:
             tool_name = tool_call.function.name
             if tool_name == "search_files":
                 search_calls += 1
+            elif tool_name == "read_file":
+                read_calls += 1
             arguments = {}
             try:
                 arguments = json.loads(tool_call.function.arguments or "{}")
