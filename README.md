@@ -72,11 +72,11 @@ for discovery, patch generation, validation, and publishing.
 | Job | Credential access | Responsibility |
 |---|---|---|
 | `discover` | `DOGOOD_GITHUB_TOKEN` | Refresh repository/issue rankings and reserve one issue |
-| `agent` | `GROQ_API_KEY` only | Use Groq tool-calling with bounded repository file tools to create a patch artifact |
+| `agent` | `GROQ_API_KEY` only | Run mini-SWE-agent in an ephemeral Docker container with the target checkout mounted; the container receives no API or GitHub credentials |
 | `validate-patch` | No secrets; no GitHub permissions | Apply the patch, run available checks/tests, reject invalid or stale changes |
 | `publish` | `DOGOOD_GITHUB_TOKEN` only | Create a branch in the user's fork and open a PR after validation |
 
-The agent has no GitHub publishing token. Its Groq tool-calling loop exposes only bounded repository file operations; it has no shell, web, or subagent tools. The validation job may execute target-repository tests,
+The agent has no GitHub publishing token. mini-SWE-agent executes repository inspection, edits, and tests inside an ephemeral Docker container. The host-side model client retains the Groq key; the container receives no forwarded environment variables or GitHub credentials and only the target checkout is mounted. The validation job may execute target-repository tests,
 but it receives no credentials. The publisher consumes only a size-limited,
 path-validated patch artifact; it does not clone or execute the target project.
 Pull requests are opened automatically after validation. **They are never
@@ -115,11 +115,12 @@ not bypass validation, duplicate-PR checks, or the publisher's upstream-base che
 
 ### Security and validation limits
 
-This is a credential-separated workflow with restricted local file tools, not a
-kernel-level sandbox or a network-egress-isolated environment. The agent job
-holds the Groq API key while it runs. It does not receive the GitHub publishing
-token, and it cannot invoke shell, web, or subagent tools, but this should not
-be represented as a complete isolation boundary.
+This is a credential-separated workflow with a Docker execution boundary, not a
+VM or a network-egress-isolated environment. The host-side agent process holds
+the Groq API key; the Docker container receives no forwarded environment
+variables, no GitHub publishing token, and only a bind mount of the target
+checkout. The container can execute shell commands and access the network, so
+this is defense in depth rather than a complete security boundary.
 
 Validation always checks patch paths, file sizes, whitespace, and Python
 syntax. Python projects with pytest run their test suite. JavaScript/TypeScript
