@@ -69,6 +69,7 @@ jobs:
         if: github.event_name == 'push'
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          MSWEA_COST_TRACKING: ignore_errors
         run: |
           python - <<'PY'
           from pathlib import Path
