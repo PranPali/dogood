@@ -905,7 +905,7 @@ Instructions:
         for key in ("PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS")
         if key in os.environ
     }
-    safe_environment.update({"HOME": str(clean_home), "TMPDIR": str(clean_home), "GROQ_API_KEY": api_key})
+    safe_environment.update({"HOME": str(clean_home), "TMPDIR": str(clean_home), "GROQ_API_KEY": api_key, "MSWEA_COST_TRACKING": "ignore_errors"})
     os.environ.clear()
     os.environ.update(safe_environment)
 
