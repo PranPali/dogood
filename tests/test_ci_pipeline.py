@@ -623,3 +623,11 @@ def test_groq_tool_policy_blocks_extra_search_without_provider_schema_change():
     assert "already used two searches" in _groq_tool_policy_error("search_files", 3, 1)
     assert "read the relevant source" in _groq_tool_policy_error("edit_file", 2, 0)
     assert _groq_tool_policy_error("edit_file", 2, 1) is None
+
+
+def test_mini_swe_model_name_uses_groq_provider():
+    from src.ci_pipeline import _mini_swe_model_name
+
+    assert _mini_swe_model_name("openai/gpt-oss-120b") == "groq/openai/gpt-oss-120b"
+    assert _mini_swe_model_name("llama-3.3-70b-versatile") == "groq/llama-3.3-70b-versatile"
+    assert _mini_swe_model_name("groq/llama-3.3-70b-versatile") == "groq/llama-3.3-70b-versatile"
