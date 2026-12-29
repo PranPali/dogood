@@ -800,9 +800,6 @@ def _run_mini_swe_agent(*, checkout: Path, task: str, model: str, trajectory_pat
 
 
 async def generate_patch(candidate_path: str, output: str) -> bool:
-
-    from openai import OpenAI
-
     candidate = validate_candidate_document(_load_json(candidate_path))
     full_name = candidate["full_name"]
     if not os.getenv("GROQ_API_KEY"):
@@ -845,15 +842,14 @@ async def generate_patch(candidate_path: str, output: str) -> bool:
             contributing_text = file_path.read_text(encoding="utf-8", errors="replace")[:15000].lower()
             break
     readme_path = checkout / "README.md"
-    readme_text = 
-    clean_home = Path("/tmp/dogood-agent-home")
+    readme_text = readme_path.read_text(encoding="    clean_home = Path("/tmp/dogood-agent-home")
     if clean_home.exists():
         import shutil
         shutil.rmtree(clean_home)
     clean_home.mkdir(parents=True, exist_ok=True, mode=0o700)
     safe_environment = {
         key: os.environ[key]
-        for key in ("PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS")
+        for key in ("PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CERTS")
         if key in os.environ
     }
     safe_environment.update({"HOME": str(clean_home), "TMPDIR": str(clean_home), "GROQ_API_KEY": api_key})
@@ -888,7 +884,7 @@ Additional execution requirements:
     )
     print(f"mini-SWE-agent final response (first 2000 chars): {output_text[:2000] or '[empty response]'}")
 
-nts = {}
+arguments = {}
             try:
                 arguments = json.loads(tool_call.function.arguments or "{}")
                 signature = tool_name + ":" + json.dumps(arguments, sort_keys=True, ensure_ascii=False)
