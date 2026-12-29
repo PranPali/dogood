@@ -919,7 +919,7 @@ Instructions:
         for tool_call in tool_calls:
             tool_call_count += 1
             tool_name = tool_call.function.name
-            if tool_name == "search_files":
+            if tool_name in ("search_files", "list_files"):
                 search_calls += 1
             elif tool_name == "read_file":
                 read_calls += 1
