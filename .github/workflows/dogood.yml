@@ -65,6 +65,46 @@ jobs:
             --pids-limit=256 --memory=4g --cpus=2 \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace" \
             python:3.11-bookworm bash -lc 'test -d /workspace && python --version'
+      - name: Exercise real Groq tool-call path
+        if: github.event_name == 'push'
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from minisweagent.agents.default import DefaultAgent
+          from minisweagent.environments.docker import DockerEnvironment
+          from minisweagent.models import get_model
+
+          environment = DockerEnvironment(
+              image="python:3.11-bookworm",
+              cwd="/workspace",
+              run_args=[
+                  "--rm", "--network=bridge", "--security-opt=no-new-privileges",
+                  "--pids-limit=256", "--memory=4g", "--cpus=2",
+                  "--mount", f"type=bind,source={__import__('os').environ['GITHUB_WORKSPACE']},target=/workspace",
+              ],
+              forward_env=[],
+          )
+          try:
+              agent = DefaultAgent(
+                  get_model(input_model_name="groq/openai/gpt-oss-120b"),
+                  environment,
+                  system_template="You are a tool-call smoke test. Use the bash tool exactly once.",
+                  instance_template="{{ task }}",
+                  step_limit=2,
+                  cost_limit=0.0,
+                  wall_time_limit_seconds=120,
+              )
+              result = agent.run(
+                  "Run exactly this standalone command and nothing else: "
+                  "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
+              )
+              assert result.get("exit_status") == "Submitted", result
+              print("Groq tool-call smoke test passed.")
+          finally:
+              environment.cleanup()
+          PY
       - name: Verify installed CLI entry point
         run: |
           python -c "import src.cli; print('dogood CLI import OK')"
