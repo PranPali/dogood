@@ -158,6 +158,7 @@ jobs:
       DOGOOD_PRIMARY_MODEL: claude-opus-4-6
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       DOGOOD_GROQ_MODEL: ${{ vars.DOGOOD_GROQ_MODEL || 'openai/gpt-oss-120b' }}
+      DOGOOD_AGENT_DOCKER_IMAGE: python:3.11-bookworm
     steps:
       - name: Check model credential
         shell: bash
@@ -181,7 +182,11 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install dogood agent dependencies
-        run: pip install -e .
+        run: pip install -e ".[agent]"
+      - name: Prepare isolated coding container
+        run: |
+          docker info
+          docker pull "$DOGOOD_AGENT_DOCKER_IMAGE"
       - name: Download reserved issue
         uses: actions/download-artifact@v4
         with:
