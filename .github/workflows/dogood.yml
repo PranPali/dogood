@@ -47,7 +47,24 @@ jobs:
       - name: Install dogood
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+          pip install -e ".[dev,agent]"
+      - name: Verify mini-SWE-agent and Docker sandbox
+        env:
+          GROQ_API_KEY: smoke-test-key
+        run: |
+          python - <<'PY'
+          from minisweagent.agents.default import DefaultAgent
+          from minisweagent.environments.docker import DockerEnvironment
+          from minisweagent.models import get_model
+
+          model = get_model(input_model_name="groq/openai/gpt-oss-120b")
+          print(f"mini-SWE-agent ready: {type(model).__name__}; Docker environment import ready")
+          PY
+          docker pull python:3.11-bookworm
+          docker run --rm --network=bridge --security-opt=no-new-privileges \
+            --pids-limit=256 --memory=4g --cpus=2 \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace" \
+            python:3.11-bookworm bash -lc 'test -d /workspace && python --version'
       - name: Verify installed CLI entry point
         run: |
           python -c "import src.cli; print('dogood CLI import OK')"
