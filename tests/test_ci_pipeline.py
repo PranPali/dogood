@@ -607,12 +607,19 @@ def test_javascript_validation_runs_focused_pnpm_test(tmp_path, monkeypatch):
     )
 
 
-def test_groq_agent_search_budget_switches_to_read_and_edit_tools():
+def test_groq_tool_schema_stays_stable_across_progress_states():
     from src.ci_pipeline import GROQ_TOOLS, _groq_tools_for_progress
 
     assert _groq_tools_for_progress(0, 0) is GROQ_TOOLS
-    assert _groq_tools_for_progress(1, 0) is GROQ_TOOLS
-    read_only = {item["function"]["name"] for item in _groq_tools_for_progress(2, 0)}
-    assert read_only == {"read_file"}
-    after_read = {item["function"]["name"] for item in _groq_tools_for_progress(2, 1)}
-    assert after_read == {"read_file", "write_file", "edit_file"}
+    assert _groq_tools_for_progress(2, 0) is GROQ_TOOLS
+    assert _groq_tools_for_progress(3, 1) is GROQ_TOOLS
+
+
+def test_groq_tool_policy_blocks_extra_search_without_provider_schema_change():
+    from src.ci_pipeline import _groq_tool_policy_error
+
+    assert _groq_tool_policy_error("search_files", 1, 0) is None
+    assert _groq_tool_policy_error("search_files", 2, 0) is None
+    assert "already used two searches" in _groq_tool_policy_error("search_files", 3, 1)
+    assert "read the relevant source" in _groq_tool_policy_error("edit_file", 2, 0)
+    assert _groq_tool_policy_error("edit_file", 2, 1) is None
