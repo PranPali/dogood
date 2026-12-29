@@ -183,10 +183,24 @@ jobs:
           python-version: "3.11"
       - name: Install dogood agent dependencies
         run: pip install -e ".[agent]"
+      - name: Verify mini-SWE-agent and Groq model wiring
+        run: |
+          python - <<'PY'
+          from minisweagent.agents.default import DefaultAgent
+          from minisweagent.environments.docker import DockerEnvironment
+          from minisweagent.models import get_model
+
+          model = get_model(input_model_name="groq/openai/gpt-oss-120b")
+          print(f"mini-SWE-agent ready: {type(model).__name__}; Docker environment import ready")
+          PY
       - name: Prepare isolated coding container
         run: |
           docker info
           docker pull "$DOGOOD_AGENT_DOCKER_IMAGE"
+          docker run --rm --network=bridge --security-opt=no-new-privileges \
+            --pids-limit=256 --memory=4g --cpus=2 \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace" \
+            "$DOGOOD_AGENT_DOCKER_IMAGE" bash -lc 'test -d /workspace && python --version'
       - name: Download reserved issue
         uses: actions/download-artifact@v4
         with:
