@@ -363,14 +363,30 @@ GROQ_TOOLS = [
 
 
 def _groq_tools_for_progress(search_calls: int, read_calls: int = 0) -> list[dict]:
-    """After two searches, require a file read before allowing edits."""
-    if search_calls < 2:
-        return GROQ_TOOLS
-    if read_calls < 1:
-        allowed = {"read_file"}
-    else:
-        allowed = {"read_file", "write_file", "edit_file"}
-    return [tool for tool in GROQ_TOOLS if tool["function"]["name"] in allowed]
+    """Keep the provider tool schema stable; enforce progress limits locally.
+
+    Groq's GPT-OSS models can emit a tool call from the previous schema after a
+    tool-policy transition. Removing tools from a later request can therefore
+    make the OpenAI SDK reject the entire response with HTTP 400. Always expose
+    the stable schema and return a normal tool result when a call exceeds policy.
+    """
+    return GROQ_TOOLS
+
+
+def _groq_tool_policy_error(name: str, search_calls: int, read_calls: int) -> str | None:
+    """Enforce inspection limits without changing the provider's tool schema."""
+    if name in ("list_files", "search_files") and search_calls > 2:
+        return (
+            "Inspection budget exhausted: you have already used two searches. "
+            "Use the file context and results already provided, read a known relevant file, "
+            "or make the smallest justified edit. Do not search again."
+        )
+    if name in ("write_file", "edit_file") and search_calls >= 2 and read_calls < 1:
+        return (
+            "Before editing, read the relevant source file with read_file. "
+            "Do not perform another search."
+        )
+    return None
 
 
 def _agent_file_path(checkout: Path, value: str) -> Path:
@@ -914,7 +930,12 @@ Instructions:
                 tool_signature_counts[signature] = tool_signature_counts.get(signature, 0) + 1
                 details = _groq_tool_log_details(tool_name, arguments)
                 print(f"Groq tool call: {tool_name}{details}")
-                if tool_signature_counts[signature] > 1 and tool_name in ("read_file", "list_files", "search_files"):
+                policy_error = _groq_tool_policy_error(tool_name, search_calls, read_calls)
+                if policy_error:
+                    tool_errors += 1
+                    result = policy_error
+                    print(f"Groq tool policy blocked: {tool_name}{details}")
+                elif tool_signature_counts[signature] > 1 and tool_name in ("read_file", "list_files", "search_files"):
                     repeated_inspection_calls += 1
                     tool_errors += 1
                     result = (
