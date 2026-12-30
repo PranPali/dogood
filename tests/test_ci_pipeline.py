@@ -631,3 +631,16 @@ def test_mini_swe_model_name_uses_groq_provider():
     assert _mini_swe_model_name("openai/gpt-oss-120b") == "groq/openai/gpt-oss-120b"
     assert _mini_swe_model_name("llama-3.3-70b-versatile") == "groq/llama-3.3-70b-versatile"
     assert _mini_swe_model_name("groq/llama-3.3-70b-versatile") == "groq/llama-3.3-70b-versatile"
+
+
+
+def test_mini_swe_groq_model_config_bounds_context_and_completion_tokens():
+    from src.ci_pipeline import (
+        GROQ_CONTEXT_WINDOW_TOKENS,
+        GROQ_MAX_COMPLETION_TOKENS,
+        _mini_swe_model_config,
+    )
+
+    config = _mini_swe_model_config()
+    assert config["context_window"] == GROQ_CONTEXT_WINDOW_TOKENS == 6000
+    assert config["model_kwargs"]["max_tokens"] == GROQ_MAX_COMPLETION_TOKENS == 1024
