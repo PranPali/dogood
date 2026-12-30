@@ -730,12 +730,20 @@ def _bound_groq_tool_result(result: str, limit: int = 6000) -> str:
 
 
 
+GROQ_MAX_COMPLETION_TOKENS = 2048
+
+
 def _mini_swe_model_name(model: str) -> str:
     """Qualify a Groq model name for the mini-SWE-agent LiteLLM provider."""
     normalized = str(model or "openai/gpt-oss-120b").strip()
     if normalized.startswith("groq/"):
         return normalized
     return f"groq/{normalized}"
+
+
+def _mini_swe_model_config() -> dict:
+    """Cap requested completion tokens to fit Groq's free-tier TPM budget."""
+    return {"model_kwargs": {"max_tokens": GROQ_MAX_COMPLETION_TOKENS}}
 
 
 def _run_mini_swe_agent(*, checkout: Path, task: str, model: str, trajectory_path: Path) -> tuple[dict, int, float]:
@@ -773,7 +781,10 @@ def _run_mini_swe_agent(*, checkout: Path, task: str, model: str, trajectory_pat
                 + str(bootstrap.get("output", ""))[-1500:]
             )
         agent = DefaultAgent(
-            get_model(input_model_name=_mini_swe_model_name(model)),
+            get_model(
+                input_model_name=_mini_swe_model_name(model),
+                config=_mini_swe_model_config(),
+            ),
             environment,
             system_template=(
                 "You are an autonomous software engineering agent fixing one public open-source issue. "
