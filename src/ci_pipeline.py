@@ -730,8 +730,8 @@ def _bound_groq_tool_result(result: str, limit: int = 6000) -> str:
 
 
 
-GROQ_CONTEXT_WINDOW_TOKENS = 6000
-GROQ_MAX_COMPLETION_TOKENS = 1024
+GROQ_CONTEXT_WINDOW_TOKENS = 4000
+GROQ_MAX_COMPLETION_TOKENS = 512
 
 
 def _mini_swe_model_name(model: str) -> str:
@@ -750,8 +750,8 @@ def _mini_swe_model_config() -> dict:
     }
 
 
-GROQ_MAX_TASK_CHARS = 9000
-GROQ_MAX_HISTORY_CHARS = 5000
+GROQ_MAX_TASK_CHARS = 7000
+GROQ_MAX_HISTORY_CHARS = 3500
 
 
 def _bound_groq_task(task: str, max_chars: int = GROQ_MAX_TASK_CHARS) -> str:
