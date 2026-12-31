@@ -750,6 +750,59 @@ def _mini_swe_model_config() -> dict:
     }
 
 
+GROQ_MAX_TASK_CHARS = 9000
+GROQ_MAX_HISTORY_CHARS = 5000
+
+
+def _bound_groq_task(task: str, max_chars: int = GROQ_MAX_TASK_CHARS) -> str:
+    """Keep the initial task below the provider's free-tier input-token budget."""
+    if len(task) <= max_chars:
+        return task
+    marker = "\\n...[task context truncated to fit Groq's request budget]...\\n"
+    remaining = max_chars - len(marker)
+    head = (remaining * 3) // 4
+    return task[:head] + marker + task[-(remaining - head):]
+
+
+def _compact_agent_history(messages: list[dict], max_chars: int = GROQ_MAX_HISTORY_CHARS) -> list[dict]:
+    """Replace prior tool exchanges with a bounded deterministic summary.
+
+    This avoids asking the model to summarize an oversized request, which can
+    itself exceed Groq's tokens-per-minute limit.
+    """
+    if len(messages) <= 2:
+        return messages
+    history = []
+    for item in messages[2:]:
+        role = item.get("role", "message")
+        if role == "assistant":
+            calls = item.get("tool_calls") or []
+            if calls:
+                names = [call.get("function", {}).get("name", "tool") for call in calls]
+                history.append("Assistant called: " + ", ".join(names))
+            elif item.get("content"):
+                history.append("Assistant: " + str(item["content"])[:700])
+        elif role == "tool":
+            history.append(
+                f"{item.get('name', 'tool')} result: "
+                f"{str(item.get('content', ''))[:900]}"
+            )
+        elif item.get("content"):
+            history.append(f"{role}: {str(item['content'])[:500]}")
+    summary = "\\n".join(history)[-max_chars:]
+    return [
+        messages[0],
+        messages[1],
+        {
+            "role": "assistant",
+            "content": (
+                "Deterministic progress summary from earlier tool exchanges. "
+                "Use this as context; inspect files again if necessary.\\n" + summary
+            ),
+        },
+    ]
+
+
 def _run_mini_swe_agent(*, checkout: Path, task: str, model: str, trajectory_path: Path) -> tuple[dict, int, float]:
     """Run mini-SWE-agent in Docker; never forward host credentials into the container."""
     from minisweagent.agents.default import DefaultAgent
@@ -784,7 +837,12 @@ def _run_mini_swe_agent(*, checkout: Path, task: str, model: str, trajectory_pat
                 "Could not prepare isolated coding container: "
                 + str(bootstrap.get("output", ""))[-1500:]
             )
-        agent = DefaultAgent(
+        class BoundedDefaultAgent(DefaultAgent):
+            def query(self):
+                self.messages = _compact_agent_history(self.messages)
+                return super().query()
+
+        agent = BoundedDefaultAgent(
             get_model(
                 input_model_name=_mini_swe_model_name(model),
                 config=_mini_swe_model_config(),
@@ -807,6 +865,7 @@ def _run_mini_swe_agent(*, checkout: Path, task: str, model: str, trajectory_pat
             wall_time_limit_seconds=3300,
             max_consecutive_format_errors=3,
             output_path=trajectory_path,
+            context={"context_class": "full"},
         )
         result = agent.run(task)
         return result, agent.n_calls, agent.cost
@@ -937,6 +996,7 @@ Additional execution requirements:
 - Do not claim tests passed unless you actually ran them and observed success.
 - When finished, issue exactly: echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT as a standalone command.
 """
+    task = _bound_groq_task(task)
     print(f"mini-SWE-agent starting: model={_mini_swe_model_name(model)}, issue={full_name}#{candidate['issue_number']}")
     agent_result, agent_steps, agent_cost = _run_mini_swe_agent(
         checkout=checkout,
