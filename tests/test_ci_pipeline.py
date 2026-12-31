@@ -642,5 +642,5 @@ def test_mini_swe_groq_model_config_bounds_context_and_completion_tokens():
     )
 
     config = _mini_swe_model_config()
-    assert config["context_window"] == GROQ_CONTEXT_WINDOW_TOKENS == 6000
-    assert config["model_kwargs"]["max_tokens"] == GROQ_MAX_COMPLETION_TOKENS == 1024
+    assert config["context_window"] == GROQ_CONTEXT_WINDOW_TOKENS == 4000
+    assert config["model_kwargs"]["max_tokens"] == GROQ_MAX_COMPLETION_TOKENS == 512
