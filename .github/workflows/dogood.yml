@@ -116,7 +116,7 @@ jobs:
           DOGOOD_PRIMARY_MODEL: claude-opus-4-6
           DOGOOD_REVIEWER_MODEL: claude-opus-4-6
         run: |
-          pytest -q tests/test_daily_issue_limit.py tests/test_ci_model_config.py tests/test_ci_agent_tool_policy.py tests/test_llm_provider_routing.py tests/test_ci_pipeline.py
+          pytest -q tests/test_daily_issue_limit.py tests/test_ci_model_config.py tests/test_ci_agent_tool_policy.py tests/test_llm_provider_routing.py tests/test_ci_pipeline.py tests/test_groq_context_budget.py
 
   discover:
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref_name == github.event.repository.default_branch
