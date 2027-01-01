@@ -644,3 +644,34 @@ def test_mini_swe_groq_model_config_bounds_context_and_completion_tokens():
     config = _mini_swe_model_config()
     assert config["context_window"] == GROQ_CONTEXT_WINDOW_TOKENS == 4000
     assert config["model_kwargs"]["max_tokens"] == GROQ_MAX_COMPLETION_TOKENS == 512
+
+
+
+def test_groq_rate_limit_delay_uses_request_reset_header():
+    from src.ci_pipeline import _groq_rate_limit_delay
+
+    delay = _groq_rate_limit_delay(
+        {"x-ratelimit-reset-requests": "6s"},
+        attempt=0,
+    )
+    assert delay == 6.0
+
+
+def test_groq_rate_limit_delay_prefers_longest_provider_cooldown():
+    from src.ci_pipeline import _groq_rate_limit_delay
+
+    delay = _groq_rate_limit_delay(
+        {
+            "retry-after": "4",
+            "x-ratelimit-reset-requests": "7s",
+            "x-ratelimit-reset-tokens": "2s",
+        },
+        attempt=0,
+    )
+    assert delay == 7.0
+
+
+def test_groq_rate_limit_delay_has_bounded_fallback():
+    from src.ci_pipeline import _groq_rate_limit_delay
+
+    assert _groq_rate_limit_delay({}, attempt=0) == 15.0
