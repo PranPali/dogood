@@ -683,14 +683,15 @@ def _groq_rate_limit_delay(headers: object, attempt: int) -> float:
     except ValueError:
         pass
 
-    reset = normalized.get("x-ratelimit-reset-tokens", "")
-    if reset:
-        parts = re.findall(r"(\d+(?:\.\d+)?)(ms|s|m)", reset.lower())
-        if parts and "".join(number + unit for number, unit in parts) == reset.lower().replace(" ", ""):
-            delays.append(sum(
-                float(number) * {"ms": 0.001, "s": 1.0, "m": 60.0}[unit]
-                for number, unit in parts
-            ))
+    for header in ("x-ratelimit-reset-requests", "x-ratelimit-reset-tokens"):
+        reset = normalized.get(header, "")
+        if reset:
+            parts = re.findall(r"(\d+(?:\.\d+)?)(ms|s|m)", reset.lower())
+            if parts and "".join(number + unit for number, unit in parts) == reset.lower().replace(" ", ""):
+                delays.append(sum(
+                    float(number) * {"ms": 0.001, "s": 1.0, "m": 60.0}[unit]
+                    for number, unit in parts
+                ))
 
     if delays:
         return min(max(max(delays), 1.0), 300.0)
@@ -842,11 +843,38 @@ def _run_mini_swe_agent(*, checkout: Path, task: str, model: str, trajectory_pat
                 self.messages = _compact_agent_history(self.messages)
                 return super().query()
 
+        # Groq's free tier permits only 10 requests per minute for this model.
+        # Pace every underlying request (including LiteLLM retries) below that limit,
+        # and cap retries so a throttled run does not spend its whole window retrying.
+        os.environ["MSWEA_MODEL_RETRY_STOP_AFTER_ATTEMPT"] = "2"
+        groq_model = get_model(
+            input_model_name=_mini_swe_model_name(model),
+            config=_mini_swe_model_config(),
+        )
+        original_query = groq_model._query
+        last_request_at = [0.0]
+
+        def paced_groq_query(messages, **kwargs):
+            minimum_interval = 7.0
+            elapsed = time.monotonic() - last_request_at[0]
+            if elapsed < minimum_interval:
+                time.sleep(minimum_interval - elapsed)
+            last_request_at[0] = time.monotonic()
+            try:
+                return original_query(messages, **kwargs)
+            except Exception as exc:
+                # LiteLLM exposes provider response headers on API exceptions.
+                response = getattr(exc, "response", None)
+                headers = getattr(response, "headers", None)
+                delay = _groq_rate_limit_delay(headers, 1)
+                if "rate" in type(exc).__name__.lower() or "rate limit" in str(exc).lower():
+                    print(f"Groq rate limit reached; waiting {delay:.1f}s before retry.")
+                    time.sleep(delay)
+                raise
+
+        groq_model._query = paced_groq_query
         agent = BoundedDefaultAgent(
-            get_model(
-                input_model_name=_mini_swe_model_name(model),
-                config=_mini_swe_model_config(),
-            ),
+            groq_model,
             environment,
             system_template=(
                 "You are an autonomous software engineering agent fixing one public open-source issue. "
