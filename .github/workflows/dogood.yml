@@ -278,6 +278,27 @@ jobs:
           else
             exit "$status"
           fi
+      - name: Check for agent trajectory
+        id: trajectory
+        if: always()
+        shell: bash
+        run: |
+          trajectory="/tmp/dogood-agent-home/mini-swe-agent-trajectory.json"
+          if test -s "$trajectory"; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "Agent trajectory found; it will be uploaded for diagnosis."
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No agent trajectory was produced."
+          fi
+      - name: Upload agent trajectory
+        if: always() && steps.trajectory.outputs.found == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dogood-agent-trajectory-${{ github.run_id }}
+          path: /tmp/dogood-agent-home/mini-swe-agent-trajectory.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload patch artifact
         if: steps.generate.outputs.found == 'true'
         uses: actions/upload-artifact@v4
